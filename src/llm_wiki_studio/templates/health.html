@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set section = "health" %}
-{% set labels = {"ok": _("OK"), "drift": _("Derived drift"), "defect": _("Authority defect"), "missing": _("Missing"), "pending": _("Refreshed on the next recall"), "unknown": _("Unknown until the authority is repaired"), "disabled": _("Disabled")} %}
+{% set labels = {"ok": _("OK"), "drift": _("Derived drift"), "defect": _("Authority defect"), "missing": _("Missing"), "pending": _("Refreshed on the next recall"), "unknown": _("Unreadable or unknown"), "disabled": _("Disabled")} %}
 {% block title %}{{ _("Health") }}{% endblock %}
 {% block main %}
 <h1>{{ _("Health") }}</h1>
@@ -30,10 +30,10 @@
   <dl class="facts">
     <dt>{{ _("State") }}</dt><dd>{{ labels[d.status] }}</dd>
     <dt>{{ _("Vault") }}</dt><dd>{{ labels[d.vault.status] }} · {{ _("{expected} projected files: {missing} missing, {changed} changed, {unexpected} unexpected", expected=d.vault.expected, missing=d.vault.missing, changed=d.vault.changed, unexpected=d.vault.unexpected) }}</dd>
-    <dt>{{ _("Index") }}</dt><dd>{{ _("Built on the next recall") if d.index.status == "missing" else labels[d.index.status] }}</dd>
+    <dt>{{ _("Index") }}</dt><dd>{{ labels[d.index.status] }}</dd>
     <dt>{{ _("Link graph") }}</dt><dd>{{ labels[d.graph.status] }} · {{ _("{links} of {expected} links, {dead} dead, {orphans} orphans", links=d.graph.links, expected=d.graph.expected_links, dead=d.graph.dead_links, orphans=d.graph.orphans) }}</dd>
     <dt>{{ _("Cache") }}</dt><dd>{{ labels[d.cache] }}</dd>
-    <dt>{{ _("Recall") }}</dt><dd>{% if d.recall %}{{ _("{notes} notes recalled, {total} recalls in total", notes=d.recall.recalled_notes, total=d.recall.total_recalls) }}{% else %}{{ labels["missing"] }}{% endif %}</dd>
+    <dt>{{ _("Recall") }}</dt><dd>{% if d.recall %}{{ _("{notes} notes recalled, {total} recalls in total", notes=d.recall.recalled_notes, total=d.recall.total_recalls) }}{% else %}{{ labels[d.graph.status] }}{% endif %} · {{ _("reset by recovery") }}</dd>
   </dl>
 </section>
 

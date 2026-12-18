@@ -119,7 +119,8 @@ def test_cli_api_and_browser_show_health(
     assert cli.main(["health"]) == 1
     assert json.loads(capsys.readouterr().out)["status"] == "drift"
     client.cookies.set(LOCALE_COOKIE, "en")
-    assert "llm-wiki-studio recover" in client.get("/health").text
+    page = client.get("/health").text
+    assert "llm-wiki-studio recover" in page and "memory strength is reset" in page
 
 
 def test_checking_health_never_writes_derived_state(populated: Studio) -> None:

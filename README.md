@@ -75,7 +75,7 @@ The CLI behind those targets:
 | `llm-wiki-studio retrieve QUERY [--strategy S]... [--top-k N] [--days-back D] [--history]` | Rank current notes and chronicle days for a query; prints results with `via`, score, strength and provenance as JSON |
 | `llm-wiki-studio recall QUERY [...] [--budget TOKENS]` | The same results assembled into a context block within the token budget, as JSON |
 | `llm-wiki-studio health` | Authority defects and derived drift as JSON; exits 1 unless healthy |
-| `llm-wiki-studio recover` | Delete and rebuild the derived vault, index and graph from the authority; refused while the authority has defects |
+| `llm-wiki-studio recover` | Delete and rebuild the derived vault, index and graph from the authority, resetting memory strength; refused while the authority has defects |
 | `llm-wiki-studio backup FILE` | Write a deterministic, verifiable archive of the authority; never overwrites `FILE` |
 | `llm-wiki-studio restore FILE --into DIR` | Verify an archive, restore it into a new or empty `DIR`, then recover its derived state |
 | `llm-wiki-studio benchmark [--output FILE]` | Run the synthetic benchmark in a throwaway directory; JSON result, exits 1 if a check fails |
@@ -303,12 +303,16 @@ only, not answer quality or other data.
 
 `llm-wiki-studio health`, `GET /api/health` and the Health page report the authority and the
 derived state apart. Authority defects (unreadable records, references to missing records,
-artifact versions out of sequence, stored HTML missing or not matching its hash) can only be
-repaired by restoring a backup. Derived drift (the vault missing, or its files not matching a
-fresh projection of the records into a temporary directory; link graph edges not matching the
-records' current links) is repaired by `recover`. The index is reported as `missing` or `pending`
-(refreshed on the next recall), the engine cache as disabled, and memory strength as counts.
-Checking writes nothing and reports counts, states and hashes only, never stored text, names
+artifact versions out of sequence or without their artifact, evidence or captures naming a
+missing topic, stored HTML missing or not matching its hash) can only be repaired by restoring a
+backup. Derived drift is repaired by `recover`: the vault missing, its files not matching a fresh
+projection of the records into a temporary directory, the engine's `SCHEMA.md` missing; the
+index state or the link graph database missing, unreadable or of an unknown schema; graph edges
+not matching the records' current links. An index or graph that exists but is behind the vault
+is `pending`: the engine refreshes it on the next recall or graph view. The engine cache is
+reported as disabled, and memory strength as counts. Checking never constructs the engine: it
+reads the index state as JSON and the graph through a read-only SQLite connection, so it creates,
+changes and repairs nothing. It reports counts, states and hashes only, never stored text, names
 or ids.
 
 ### Backup and restore
@@ -330,12 +334,15 @@ or ids.
 
 ### Recovery of derived state
 
-`llm-wiki-studio recover` checks health first and refuses while the authority has defects. It
-then deletes the whole `vault/` (projection, index state, link graph and memory strength),
-projects the records into a fresh vault, rebuilds the link graph and the index, and prints health
-before and after. Search, recall and graph results afterwards equal those before the deletion;
-records and artifact bytes are untouched. Memory strength starts again from nothing, as it is
-derived metadata. `rebuild-vault` and `graph rebuild` remain as narrower steps.
+`llm-wiki-studio recover` checks the authority only, and refuses while it has defects; derived
+state may be missing or corrupt. It then deletes the whole `vault/` (projection, `SCHEMA.md`,
+index state, link graph and memory strength), projects the records into a fresh vault, rebuilds
+the link graph and the index, and prints health before and after with `"reset": ["memory
+strength"]`. Records and artifact bytes are untouched. Search and graph results afterwards equal
+those before the deletion. Recall content is rebuilt as it was before any recall was recorded:
+memory strength is derived recall history and starts again from nothing, so a ranking that
+recorded recall had changed may differ from the one before the deletion. `rebuild-vault` and
+`graph rebuild` remain as narrower steps.
 
 ### Operational limits
 
@@ -347,8 +354,9 @@ derived metadata. `rebuild-vault` and `graph rebuild` remain as narrower steps.
   every window, so the benchmark does not exercise it.
 - Restore reads an archive into memory (at most 1 GiB per member). Backups are full, not
   incremental, and not encrypted.
-- The health index check reads the modification time of llmwiki-harness 0.6's
-  `.llmwiki/index_state.json`; another engine version may move it.
+- Health reads llmwiki-harness 0.6's on-disk layout (`SCHEMA.md`, `.llmwiki/index_state.json`,
+  the `files`, `edges` and `note_meta` tables of `.llmwiki/graph.db`) without the engine; another
+  engine version may change it, which health then reports as `unknown` drift.
 
 ### Private-stock acceptance
 
@@ -359,10 +367,11 @@ nothing copied into the repository:
 2. `llm-wiki-studio backup` to a private location outside the repository, then
    `llm-wiki-studio restore FILE --into <new private directory>`; the printed manifest SHA-256
    must equal the backup's.
-3. With `LLM_WIKI_STUDIO_DATA_DIR` set to the restored copy: `health` reports `ok`. Run
-   `graph health` and `recall` once for each of a few owner queries, keeping the output
-   privately; delete the copy's `vault/`, run `recover`, run the same commands once more and
-   compare: the outputs must be identical.
+3. With `LLM_WIKI_STUDIO_DATA_DIR` set to the restored copy: `health` reports `ok` (restore
+   ends with `recover`, so nothing has been recalled in the copy yet). Run `graph health` and
+   `recall` once for each of a few owner queries, keeping the output privately; delete the
+   copy's `vault/`, run `recover`, run the same commands once more and compare: the outputs
+   must be identical, because each recall ran before any strength was recorded.
 4. `llm-wiki-studio benchmark` passes every check.
 5. Delete the restored copy and the archive if they are not kept as backups. Record only
    pass/fail and hashes, never content.

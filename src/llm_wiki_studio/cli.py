@@ -251,17 +251,26 @@ def _benchmark(output: Path | None) -> int:
 def _recover(studio: Studio) -> int:
     from llm_wiki_studio import health
 
-    before = health.check(studio)
-    if before.authority.status != "ok":
-        print(before.model_dump_json(indent=2))
+    authority = health.authority(studio)  # derived state may be corrupt: only this decides
+    if authority.status != "ok":
+        print(health.check(studio).model_dump_json(indent=2))
         print(
             "error: the authority has defects; restore it from a backup (restore) first",
             file=sys.stderr,
         )
         return 1
+    before = health.check(studio).status
     studio.recover()
     after = health.check(studio)
-    print(json.dumps({"before": before.status, "after": after.model_dump(mode="json")}, indent=2))
+    report = {
+        "before": before,
+        "after": after.model_dump(mode="json"),
+        # Rebuilt from the records: vault, index and link graph, so search, graph and
+        # recall content match a stock never recalled. Memory strength is derived recall
+        # history and starts again from nothing, so rankings it changed may differ.
+        "reset": ["memory strength"],
+    }
+    print(json.dumps(report, indent=2))
     return 0 if after.status == "ok" else 1
 
 
