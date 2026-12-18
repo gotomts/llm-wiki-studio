@@ -8,7 +8,53 @@
 <p class="lede summary">{{ topic.summary or _("The summary appears after the next synchronization.") }}</p>
 
 <div class="topic-layout">
-  <section class="knowledge" aria-labelledby="known-h">
+  <div class="topic-main">
+  {% if topic_map.items %}
+  {# A derived view of the stored statements; the stock stays authoritative. #}
+  {% set kind_label = {"decision": _("Decided"), "knowledge": _("Known"), "open-question": _("Still open")} %}
+  {% set mark = {"decision": "✓", "knowledge": "•", "open-question": "?"} %}
+  <section class="topic-map" aria-labelledby="topic-map-h">
+    <h2 id="topic-map-h">{{ _("Knowledge map") }}</h2>
+    <p class="map-intro">{{ _("The topic above up to six of its most recent current statements, oldest first. Each statement links to the messages it came from.") }}</p>
+    <ul class="map-legend">
+      {% for kind in ("decision", "knowledge", "open-question") %}<li><span class="swatch swatch-{{ kind }}">{{ mark[kind] }}</span>{{ kind_label[kind] }}</li>{% endfor %}
+    </ul>
+    {% set m = topic_map %}
+    <div class="map-viewport" role="region" aria-labelledby="topic-map-h" tabindex="0">
+      <svg class="topic-knowledge-map" viewBox="0 0 {{ m.width }} {{ m.height }}" width="{{ m.width }}" height="{{ m.height }}" role="group" aria-label="{{ _('Knowledge map: the topic above, its current statements below') }}">
+        {% for n in m.items %}<path class="map-edge" d="{{ n.path }}"/>{% endfor %}
+        {% if m.more %}<path class="map-edge" d="{{ m.more_path }}"/>{% endif %}
+        <g class="map-node map-topic">
+          <title>{{ topic.title }}</title>
+          <rect x="{{ m.pad }}" y="{{ m.pad }}" width="{{ m.width - 2 * m.pad }}" height="{{ m.root_height }}" rx="{{ m.root_height // 2 }}"/>
+          <text x="{{ m.pad + 16 }}" y="{{ m.pad + m.root_height // 2 }}" dominant-baseline="central">{{ m.root_label }}</text>
+        </g>
+        {% for n in m.items %}
+        <a class="map-item map-{{ n.item.kind }}" href="{{ n.href }}" aria-label="{{ kind_label[n.item.kind] }}: {{ n.item.statement }}">
+          <title>{{ n.item.statement }}</title>
+          <rect x="{{ m.item_x }}" y="{{ n.y }}" width="{{ m.item_width }}" height="{{ m.item_height }}" rx="4"/>
+          <text x="{{ m.item_x + 10 }}" y="{{ n.y + m.item_height // 2 }}" dominant-baseline="central"><tspan class="map-mark">{{ mark[n.item.kind] }}</tspan> {{ n.label }}</text>
+        </a>
+        {% endfor %}
+        {% if m.more %}
+        <a class="map-more" href="{{ m.more_href }}">
+          <rect x="{{ m.item_x }}" y="{{ m.more_y }}" width="{{ m.more_width }}" height="{{ m.item_height }}" rx="{{ m.item_height // 2 }}"/>
+          <text x="{{ m.item_x + m.more_width // 2 }}" y="{{ m.more_y + m.item_height // 2 }}" dominant-baseline="central" text-anchor="middle">{{ _("+{n} more", n=m.more) }}</text>
+        </a>
+        {% endif %}
+      </svg>
+    </div>
+    <h3 class="map-text-h">{{ _("The map as a list") }}</h3>
+    <ol class="map-text">
+      {% for n in m.items %}
+      <li><span class="kind">{{ kind_label[n.item.kind] }}</span> {{ n.item.statement }}
+        <span class="via">({% for href in n.sources %}<a href="{{ href }}">{{ _("Source message {n}", n=loop.index) }}</a>{% if not loop.last %}, {% endif %}{% else %}<a href="{{ n.href }}">{{ _("Source messages") }}</a>{% endfor %})</span></li>
+      {% endfor %}
+      {% if m.more %}<li><a href="{{ m.more_href }}">{{ _("+{n} more", n=m.more) }}</a></li>{% endif %}
+    </ol>
+  </section>
+  {% endif %}
+  <section class="knowledge" id="current-knowledge" aria-labelledby="known-h">
     <h2 id="known-h" class="visually-hidden">{{ _("Current knowledge") }}</h2>
     {% set groups = [("decision", _("Decided")), ("knowledge", _("Known")), ("open-question", _("Still open"))] %}
     {% for kind, label in groups %}
@@ -30,6 +76,7 @@
     </details>
     {% endif %}
   </section>
+  </div>
 
   <section class="topic-artifacts" aria-labelledby="art-h">
       <h2 id="art-h">{{ _("Visual artifacts") }}</h2>
