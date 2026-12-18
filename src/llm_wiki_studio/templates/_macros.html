@@ -1,0 +1,23 @@
+{% macro artifact_tile(a, topics=None) -%}
+<article class="tile">
+  <div class="preview" aria-hidden="true">
+    <iframe src="/artifacts/{{ a.id }}/versions/{{ a.current_version }}/content" sandbox="" loading="lazy" tabindex="-1" title="Preview of {{ a.title }}"></iframe>
+  </div>
+  <h3 class="tile-title"><a href="/artifacts/{{ a.id }}">{{ a.title }}</a></h3>
+  <p class="tile-meta"><span class="current-mark">Version {{ a.current_version }}</span> updated {{ a.updated_at|day }}</p>
+  {% if topics %}<p class="tile-topics">From {% for t in topics %}<a class="above-link" href="/topics/{{ t.id }}">{{ t.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</article>
+{%- endmacro %}
+
+{% macro topic_entry(view, via=None) -%}
+{% set t = view.topic %}
+<li class="topic-entry">
+  <h3><a href="/topics/{{ t.id }}">{{ t.title }}</a></h3>
+  <p class="abstract">{{ t.summary or "The summary appears after the next synchronization." }}</p>
+  <p class="entry-meta">
+    Last discussed {{ t.last_message_at|day }}.
+    {% if view.artifacts %}{{ view.artifacts|length }} visual artifact{{ "s" if view.artifacts|length != 1 }}: {% for a in view.artifacts %}<a href="/artifacts/{{ a.id }}">{{ a.title }}</a>, version {{ a.current_version }}{% if not loop.last %}; {% endif %}{% endfor %}.{% endif %}
+    {% if via == "conversation" %}<span class="via">Matched in the source conversation.</span>{% endif %}
+  </p>
+</li>
+{%- endmacro %}

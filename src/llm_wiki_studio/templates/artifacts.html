@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import artifact_tile %}
+{% set section = "artifacts" %}
+{% block title %}Artifacts{% endblock %}
+{% block main %}
+<h1>Artifacts</h1>
+<p class="lede">Every visual HTML stored in Studio, most recently updated first. Each opens at its current version.</p>
+{% if artifacts %}
+<div class="shelf">
+  {% for view in artifacts %}{{ artifact_tile(view.artifact, view.topics) }}{% endfor %}
+</div>
+{% else %}
+<p>No artifacts yet. Ask Hermes for a visual HTML explanation, or register a file with <code>llm-wiki-studio artifact add</code>.</p>
+{% endif %}
+{% endblock %}

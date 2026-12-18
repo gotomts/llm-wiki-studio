@@ -1,7 +1,7 @@
-.PHONY: sync init ingest serve check audit secrets
+.PHONY: sync init probe watch serve check audit secrets
 
 PORT ?= 8765
-SESSION_ID ?= $(LLM_WIKI_STUDIO_SESSION_ID)
+SYNC_INTERVAL ?= 0
 GITLEAKS ?= gitleaks
 # Partial matches: "GPL" also covers LGPL and AGPL identifiers; the long form covers classifiers.
 LICENSE_DENYLIST := GPL;General Public License
@@ -12,12 +12,15 @@ sync:
 init:
 	uv run llm-wiki-studio init
 
-ingest:
-	@test -n "$(SESSION_ID)" || (echo "usage: make ingest SESSION_ID=<hermes session id>" >&2; exit 2)
-	uv run llm-wiki-studio ingest --session-id "$(SESSION_ID)"
+# One synchronization pass of the configured Discord threads (LLM_WIKI_STUDIO_SYNC_CHAT_IDS).
+probe:
+	uv run llm-wiki-studio sync
+
+watch:
+	uv run llm-wiki-studio sync --watch
 
 serve:
-	uv run llm-wiki-studio serve --host 127.0.0.1 --port $(PORT)
+	uv run llm-wiki-studio serve --host 127.0.0.1 --port $(PORT) --sync-interval $(SYNC_INTERVAL)
 
 check:
 	uv run ruff format --check .

@@ -1,142 +1,158 @@
 # LLM Wiki Studio
 
-> A visual workspace for living LLM wikis.
+> A durable stock for what your AI agent conversations established, and the visual HTML made from them.
 
-LLM Wiki Studio is an open-source project for understanding, exploring, and reviewing LLM wikis that continuously evolve through AI agent activity.
+Chat platforms such as Discord are a flow: requests, research, corrections and links scroll past in
+chronological order. LLM Wiki Studio is the stock next to that flow. It keeps what was discussed and
+decided, links back to the source conversation, and stores the visual HTML artifacts created along the
+way so they can be found and opened later.
 
 ## Status
 
-**Experience PoC** ([Issue #1](https://github.com/gotomts/llm-wiki-studio/issues/1))
+**Experience PoC, rebuilt** ([Issue #1](https://github.com/gotomts/llm-wiki-studio/issues/1)).
+A single-user companion process for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that
+runs on the same computer as Hermes, without authentication, listening on loopback by default.
 
-The PoC connects to the active Hermes Agent profile, ingests one real Hermes session into a local LLM wiki, and serves a diagram-first Web Studio on a local listener. It is a single-user, local-only prototype without authentication.
+## What it does
+
+- **Synchronizes automatically.** `sync --watch` (or `serve --sync-interval`) discovers new and changed
+  Hermes sessions of the configured Discord threads or channels. Nobody types a session id.
+- **Keeps topics, not transcripts.** Each Discord thread becomes a topic with a concise title, summary,
+  current decisions and knowledge, earlier statements as history, and links back to Discord. The raw
+  messages stay stored for provenance on a secondary page.
+- **Stores HTML artifacts as first-class records.** A visual HTML explanation is registered under a
+  stable key. Registering the current HTML again changes nothing. Any other HTML, even the bytes of
+  an earlier version, becomes the next immutable version and the current one, and every earlier
+  version stays viewable.
+- **Finds both.** One search covers topics (including phrases from the source conversation) and
+  artifacts. The home page shows recent updates, the artifact shelf and the topics.
 
 ## Quickstart
 
-Requirements: Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and the `hermes` CLI on `PATH` for live features.
+Requirements: Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and the `hermes` CLI on `PATH`.
 
 ```sh
-make sync                                   # uv sync --locked
-make init                                   # create ./runtime (git-ignored)
-make ingest SESSION_ID=<hermes-session-id>  # export with --redact and ingest; safe to repeat
-make serve PORT=8765                        # http://127.0.0.1:8765
-make check                                  # format, lint, type check, tests
-make audit                                  # dependency vulnerability and license audit
-make secrets                                # gitleaks secret scan of the git history
+make sync                                         # uv sync --locked
+make init                                         # create ./runtime (git-ignored)
+export LLM_WIKI_STUDIO_SYNC_CHAT_IDS=<discord thread or channel ids>
+make probe                                        # one synchronization pass
+make serve SYNC_INTERVAL=300                      # http://127.0.0.1:8765, syncing every 5 minutes
+make check                                        # format, lint, type check, tests
+make audit                                        # dependency vulnerability and license audit
+make secrets                                      # gitleaks secret scan of the git history
 ```
 
-The same commands are available directly as `uv run llm-wiki-studio init | ingest --session-id <id> | ingest --export-file <path> | serve --port <port>`.
+The CLI behind those targets:
+
+| Command | Purpose |
+| --- | --- |
+| `llm-wiki-studio sync` | One synchronization pass; prints what was listed, matched, changed and summarized |
+| `llm-wiki-studio sync --watch [--interval S]` | Keep synchronizing until stopped |
+| `llm-wiki-studio serve [--sync-interval S]` | Web app; with an interval it also synchronizes in the background |
+| `llm-wiki-studio artifact add --key K --file F --title T [...]` | Store a self-contained HTML file as a version and print its Studio URL as JSON |
+| `llm-wiki-studio artifact list` | List stored artifacts with their current version |
+
+The same registration is available over HTTP: `POST /api/artifacts` with a JSON body
+`{"key", "title", "description", "html", "topic_ids", "source", "source_type"}`.
 
 ### Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LLM_WIKI_STUDIO_DATA_DIR` | `runtime` | Runtime data: `studio.db`, the llmwiki vault, and redacted exports |
-| `LLM_WIKI_STUDIO_PROJECT` | `llm-wiki-studio` | Project name stamped on every record |
+| `LLM_WIKI_STUDIO_DATA_DIR` | `runtime` | Runtime data: `studio.db`, stored artifact files, the llmwiki vault |
+| `LLM_WIKI_STUDIO_SYNC_CHAT_IDS` | unset | Comma-separated Discord thread or parent channel ids to synchronize. Required: nothing else is stored |
+| `LLM_WIKI_STUDIO_SYNC_SOURCE` | `discord` | Hermes session source to list |
+| `LLM_WIKI_STUDIO_SYNC_LIMIT` | `50` | Most recently active sessions examined per pass |
+| `LLM_WIKI_STUDIO_SYNC_INTERVAL` | `300` | Seconds between passes for `sync --watch` |
+| `LLM_WIKI_STUDIO_CURATOR` | `hermes` | `hermes` writes summaries with one tool-less Hermes turn; `deterministic` never calls a model |
+| `LLM_WIKI_STUDIO_PUBLIC_URL` | `http://HOST:PORT` | Base of the Studio URLs printed for artifacts |
+| `LLM_WIKI_STUDIO_MAX_ARTIFACT_BYTES` | `10485760` | Largest accepted artifact HTML |
 | `LLM_WIKI_STUDIO_HOST` / `LLM_WIKI_STUDIO_PORT` | `127.0.0.1` / `8765` | Listener; loopback only by default |
-| `LLM_WIKI_STUDIO_ALLOWED_HOSTS` | `127.0.0.1,localhost,*.ts.net` | Host names accepted in the `Host` header (blocks DNS rebinding). Writes additionally require the exact same origin, so cross-site posts are refused |
+| `LLM_WIKI_STUDIO_ALLOWED_HOSTS` | `127.0.0.1,localhost,*.ts.net` | Host names accepted in the `Host` header (blocks DNS rebinding). Writes also require the exact same origin |
 | `LLM_WIKI_STUDIO_HERMES_BIN` | `hermes` | Hermes CLI command |
-| `LLM_WIKI_STUDIO_HERMES_TIMEOUT` | `180` | Seconds before a Hermes export or question is killed |
+| `LLM_WIKI_STUDIO_HERMES_TIMEOUT` | `180` | Seconds before a Hermes call is killed |
 | `LLM_WIKI_STUDIO_DISCORD_GUILD_ID` | unset | Guild id for jump links when an export does not include one |
 | `HERMES_HOME` | `~/.hermes` | Active Hermes home, passed through to every Hermes call |
 
 ### Private Tailnet access
 
-The Studio only listens on loopback. To reach it from another approved Tailnet device, the runtime supervisor publishes the local listener with Tailscale Serve (never Funnel) on a port that no existing route uses:
+Studio listens on loopback. To reach it from another approved Tailnet device, publish the listener with
+Tailscale Serve (never Funnel), or bind it to the machine's Tailnet address and add that host name to
+`LLM_WIKI_STUDIO_ALLOWED_HOSTS`. Set `LLM_WIKI_STUDIO_PUBLIC_URL` to the address other devices use.
 
-```sh
-tailscale serve status                                  # check existing routes first
-tailscale serve --bg --https=<free-port> http://127.0.0.1:8765
-```
-
-## How the PoC works
+## How it works
 
 ```text
-hermes sessions export --redact ──► parser ──► evidence + facts (SQLite, authoritative)
-                                                  │
-                                                  ├─► llmwiki-harness vault + index (search / recall)
-                                                  └─► FastAPI Studio (HTML + inline SVG, derived)
-hermes chat -q ◄── question + current facts ◄─────┘
-hermes sessions list / hermes kanban list --json ──► status panels (read only, never copied)
+hermes sessions list --source discord ──► new or changed session ids
+hermes sessions export --redact ────────► configured threads only ──► evidence (SQLite)
+                                                                        │
+                       hermes chat --source tool (one bounded turn) ◄───┤ curation
+                                                                        ▼
+                                              topics: summary, current knowledge, history
+llm-wiki-studio artifact add / POST /api/artifacts ──► artifacts + immutable versions
+                                                                        │
+                          llmwiki-harness vault + index (search) ◄──────┤
+                                 FastAPI Studio (server-rendered HTML) ◄┘
 ```
 
-- **Evidence** is every conversational message of the export (owner messages with a Discord message id, and final Hermes replies). Tool calls, system prompts, and gateway notices are not ingested.
-- **Facts** are derived deterministically: one fact per substantive owner statement, linked to its evidence.
-- Every record carries `authority`, `valid_from`, `valid_to`, `superseded_by`, `confidence`, `project`, `source_refs`, `content_hash`, and `ingested_at`. Ids derive from the Hermes session and message ids, so re-ingesting is idempotent.
-- A **correction** keeps the original fact, marks it `superseded`, and links it to a new `current` fact. Search ranks current replacements first and still returns the history.
-- Discord jump links are built only from exported guild, channel, and message ids; otherwise the source is shown without a link.
-- Hermes is called with argument arrays (no shell) and a hard timeout. A failing Hermes call degrades one panel, not the page.
+- **Discovery.** `hermes sessions list` is the supported interface that includes open sessions;
+  filtered `sessions export` only matches ended sessions, and Discord threads stay open. Each listed
+  session is exported once, redacted, into a temporary directory to learn its thread and parent
+  channel. Sessions outside `SYNC_CHAT_IDS` leave only a cursor with those ids and are not read again.
+- **Changes only.** A cursor per session stores a hash of its conversational messages. Unchanged
+  sessions are skipped, and a topic is summarized again only when its evidence changed.
+- **No recursion.** Studio's curation runs as Hermes `tool` sessions. Their ids are recorded and
+  excluded, and any session whose source is not the configured one is never ingested.
+- **Curation is data.** The transcript goes to Hermes on stdin as quoted JSON lines within a bounded
+  prompt, with rules, memory and tools other than `todo` disabled. The reply must be one JSON object;
+  every field is clipped and source ids must name real messages. If Hermes fails, a bounded
+  deterministic summary is used and the failure shows on the sync status page.
+- **Provenance.** Evidence keeps the Hermes session id, message id, timestamp, content hash and the
+  Discord jump URL. Ids derive from Hermes ids, so repeated passes add nothing.
+- **Artifact isolation.** Stored HTML is served from its own route with
+  `Content-Security-Policy: sandbox allow-scripts allow-popups ...` and `connect-src 'none'`, and is
+  embedded in an iframe without `allow-same-origin`. It renders in an opaque origin: it cannot read
+  Studio pages, call the Studio API with the owner's origin, or reach the network.
 
-## Vision
+## Hermes integration
 
-LLM Wiki Studio presents agent memory not only as a collection of Markdown files, but also through visual representations suited to each type of knowledge.
-
-- architecture diagrams
-- decision flows
-- timelines
-- comparison matrices
-- knowledge graphs
-- project maps
-- task and session status
-
-In the future, the same workspace may also allow users to ask connected agents questions and inspect ongoing tasks without leaving the wiki.
-
-## Planned architecture
-
-```text
-Agent sessions / conversations / repositories / issues / artifacts
-                              ↓
-                       capture adapter
-                              ↓
-              LLM Wiki memory and provenance
-                              ↓
-             visual renderer and web companion
-                              ↓
-                 Browser / private network access
-```
-
-The initial integration target is Hermes Agent, while the architecture is intended to support additional agents through adapters.
+[`integrations/hermes`](integrations/hermes/README.md) ships the `llm-wiki-studio-artifacts` skill:
+when the owner asks for a visual HTML explanation, Hermes writes the HTML, registers it with
+`llm-wiki-studio artifact add`, and replies with the Studio URL. Claude.ai publication or a Discord
+attachment happens only when explicitly requested in addition. Installing the skill is a manual step
+for the Hermes profile owner; Studio never modifies Hermes.
 
 ## Principles
 
-- **LLM Wiki is the memory layer.** This project is not primarily a chat log viewer.
-- **Source and presentation are separate.** Generated HTML and diagrams are not the sole source of truth.
-- **Evidence remains traceable.** Every durable memory should link back to its originating session, message, issue, pull request, commit, or artifact.
-- **Corrections do not erase history.** Superseded knowledge remains traceable through correction and replacement relationships.
-- **The agent remains authoritative for tasks.** Studio does not maintain a competing copy of task or session state.
-- **Local-first and private by default.** Personal memory and conversations should not require a public hosted service.
-- **No private memory belongs in this repository.** Tests and examples must use synthetic data only.
+- **Discord is flow, Studio is stock.** The browsing surface is topics and artifacts, not transcripts.
+- **Structured memory is authoritative.** The SQLite records are the source of truth; HTML pages and
+  the llmwiki vault are projections of them.
+- **Evidence remains traceable.** Every topic and artifact links back to its session, message and
+  Discord location when known.
+- **History is kept.** Statements that stop being current and earlier artifact versions stay available.
+- **Diagrams are made on request.** Knowledge capture is automatic; polished visual HTML is created when
+  asked for and then stored consistently.
+- **Local-first and private by default.** No public hosted service, no data in this repository: tests
+  and examples use synthetic data only.
 
-## PoC scope
-
-The Experience PoC validates one observable vertical slice:
-
-1. ingest one explicitly selected real Hermes session, exported with `--redact` into local runtime data outside the repository (automated tests and fixtures use synthetic sessions only)
-2. retain provenance and authority metadata
-3. persist durable knowledge in an LLM wiki
-4. retrieve it through search and recall
-5. supersede an outdated fact through a correction
-6. generate one diagram-first HTML topic page
-7. ask Hermes a question and show current Hermes session and task state
-8. verify the result in desktop and mobile browsers
-
-[`llmwiki-harness`](https://github.com/chancelu/llmwiki-harness), which is available under the MIT License, provides the vault, index, and recall used by the PoC. It is a pinned external dependency (`0.6.0`) used through an adapter rather than a fork.
-
-## Planned stages
-
-- **PoC:** memory capture, provenance, correction, recall, and one visual topic page
-- **MVP:** read-only Web UI, search, timelines, graphs, and private network access
-- **Operationalization:** recovery, backup, migrations, observability, and incremental rebuilds
+[`llmwiki-harness`](https://github.com/chancelu/llmwiki-harness), available under the MIT License,
+provides the vault and keyword index behind search. It is a pinned external dependency (`0.6.0`) used
+through an adapter rather than a fork.
 
 ## Security
 
-Do not commit real agent memory, session transcripts, credentials, personal information, or private artifact URLs to this repository. See [`SECURITY.md`](SECURITY.md) for vulnerability reporting guidance.
+Do not commit real agent memory, session transcripts, credentials, personal information, or private
+artifact URLs to this repository. See [`SECURITY.md`](SECURITY.md) for vulnerability reporting guidance.
 
-CI scans the git history for secrets (gitleaks), audits locked dependencies for known vulnerabilities (pip-audit), and fails if a runtime dependency uses a GPL, LGPL, or AGPL-family license (pip-licenses).
+CI scans the git history for secrets (gitleaks), audits locked dependencies for known vulnerabilities
+(pip-audit), and fails if a runtime dependency uses a GPL, LGPL, or AGPL-family license (pip-licenses).
 
 ## License
 
-MIT License. See [`LICENSE`](LICENSE) for details. Third-party attributions, including the MIT notice of `llmwiki-harness`, are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+MIT License. See [`LICENSE`](LICENSE) for details. Third-party attributions, including the MIT notice of
+`llmwiki-harness`, are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Project independence
 
-LLM Wiki Studio is an independent open-source project. It is not an official project of any existing LLM Wiki implementation or Hermes Agent.
+LLM Wiki Studio is an independent open-source project. It is not an official project of any existing
+LLM Wiki implementation or Hermes Agent.

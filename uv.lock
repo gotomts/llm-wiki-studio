@@ -763,7 +763,6 @@ dependencies = [
     { name = "fastapi" },
     { name = "jinja2" },
     { name = "llmwiki-harness", extra = ["mcp"] },
-    { name = "python-multipart" },
     { name = "uvicorn" },
 ]
 
@@ -784,7 +783,6 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "llmwiki-harness", extras = ["mcp"], specifier = "==0.6.0" },
-    { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 
