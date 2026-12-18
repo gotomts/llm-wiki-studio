@@ -24,12 +24,15 @@ llm-wiki-studio hermes enable  --hermes-home "$HOME/.hermes/profiles/<name>"
 llm-wiki-studio hermes disable --hermes-home "$HOME/.hermes/profiles/<name>"
 ```
 
-`enable` runs in the Studio environment (its Python and `LLM_WIKI_STUDIO_DATA_DIR`) and adds:
+`enable` runs in the Studio environment (its Python and `LLM_WIKI_STUDIO_DATA_DIR`, which must be
+set explicitly) and adds:
 
 1. the `llm_wiki_studio` MCP server with `hermes mcp add`, which also checks that it starts. Its
-   entry runs `<python> -m llm_wiki_studio.cli mcp` with `LLM_WIKI_STUDIO_DATA_DIR` and
-   `LLM_WIKI_STUDIO_CURATOR` in its `env`, because Hermes hands MCP servers a filtered
-   environment. Hermes registers the tools as `mcp__llm_wiki_studio__memory_recall` and so on;
+   entry runs `<python> -m llm_wiki_studio.cli mcp` and pins `LLM_WIKI_STUDIO_DATA_DIR`,
+   `LLM_WIKI_STUDIO_CURATOR`, `LLM_WIKI_STUDIO_HERMES_BIN` and `HERMES_HOME` (the supplied home)
+   in its `env`, because Hermes hands MCP servers a filtered environment: curation then runs
+   in this profile, never the default one. `LLM_WIKI_STUDIO_MANAGED_BY` marks the entry as
+   Studio's. Hermes registers the tools as `mcp__llm_wiki_studio__memory_recall` and so on;
 2. the `llm-wiki-memory` skill (`src/llm_wiki_studio/hermes_skills/`) as a local skill under
    `skills/llm-wiki-studio/`;
 3. `llm-wiki-memory` in `skills.auto_load` with `hermes config set`, so every new session
@@ -40,9 +43,13 @@ server change at its next housekeeping reconcile (about two minutes at the defau
 interval); restart it to apply the change at once. Hermes may list the tools as deferred
 behind `tool_search`; calling them by their full name still works.
 
-Running it again changes nothing. An MCP server or skill of the same name that Studio did not
-write is reported as `foreign` and left alone. `disable` removes exactly these three entries,
-keeps every other server, skill and `auto_load` name, and reads the state back; after it no
+Running it again changes nothing. An MCP server or skill of the same name without Studio's
+marker, or an `auto_load` name with no Studio skill behind it, is reported as `foreign` and
+left alone. `enable` is all or nothing: if any step fails (adding or probing the server,
+writing the skill, setting `auto_load`, or the final read-back), it restores exactly what it
+changed, including an older Studio entry it was replacing. `disable` removes exactly these
+three entries (the skill file only, so other files in its folder stay), keeps every other
+server, skill and `auto_load` name, and reads the state back; after it no
 Studio process, tool or protocol is loaded. Studio does not replace Hermes built-in memory in
 either state.
 

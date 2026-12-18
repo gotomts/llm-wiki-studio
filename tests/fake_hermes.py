@@ -27,7 +27,8 @@ def profile(argv: list[str]) -> None:
 
     Prompts and exit codes follow the real CLI: `mcp add` asks to enable the probed tools
     (or, with FAKE_HERMES_MODE=probe-fail, whether to save a disabled entry anyway) and
-    `mcp remove` asks to confirm; an unset key makes `config get` exit 1.
+    `mcp remove` asks to confirm; an unset key makes `config get` exit 1. The modes
+    fail-mcp-add, fail-auto-load and fail-readback inject one failing enablement stage.
     """
     path = Path(os.environ["HERMES_HOME"]) / "config.json"
     config = json.loads(path.read_text()) if path.exists() else {}
@@ -52,6 +53,12 @@ def profile(argv: list[str]) -> None:
             sys.exit(1)
         print(json.dumps(node[leaf]))
         return
+    if action == ["config", "set"] and argv[2] == "skills.auto_load" and mode == "fail-auto-load":
+        print("error: synthetic config failure", file=sys.stderr)
+        sys.exit(1)
+    if action == ["config", "set"] and argv[2] == "skills.auto_load" and mode == "fail-readback":
+        print(f"✓ Set {argv[2]}")  # claims success, writes nothing: only a read-back shows it
+        return
     if action == ["config", "set"]:
         node, leaf = walk(argv[2], create=True)
         node[leaf] = json.loads(argv[3])
@@ -61,6 +68,9 @@ def profile(argv: list[str]) -> None:
         parent = argv[2].split(".")[0]
         if "." in argv[2] and config.get(parent) == {}:
             del config[parent]
+    elif action == ["mcp", "add"] and mode == "fail-mcp-add":
+        print("error: synthetic failure while adding the server", file=sys.stderr)
+        sys.exit(1)
     elif action == ["mcp", "add"]:
         name = argv[2]
         servers = config.setdefault("mcp_servers", {})

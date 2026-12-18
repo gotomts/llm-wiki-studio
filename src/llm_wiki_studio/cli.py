@@ -209,7 +209,9 @@ def _hermes(settings: Settings, args: argparse.Namespace) -> None:
     """Changes only the named Hermes home; never opens or creates the Studio data."""
     integration = HermesIntegration(
         HermesClient(
-            settings.hermes_command, home=args.hermes_home, timeout=settings.hermes_timeout
+            settings.hermes_command,
+            home=Path(args.hermes_home).expanduser().absolute(),
+            timeout=settings.hermes_timeout,
         ),
         data_dir=settings.data_dir,
         curator=settings.curator,
@@ -221,9 +223,11 @@ def _hermes(settings: Settings, args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     settings = Settings.from_env()
     args = _parser(settings).parse_args(argv)
-    if args.command == "mcp" and not os.environ.get(PREFIX + "DATA_DIR"):
+    explicit = args.command == "mcp" or (args.command == "hermes" and args.action == "enable")
+    if explicit and not os.environ.get(PREFIX + "DATA_DIR"):
         # An agent starts the server from any directory: never guess where the data lives.
-        print(f"error: the mcp server needs {PREFIX}DATA_DIR set explicitly", file=sys.stderr)
+        what = "the mcp server" if args.command == "mcp" else "hermes enable"
+        print(f"error: {what} needs {PREFIX}DATA_DIR set explicitly", file=sys.stderr)
         return 2
     try:
         if args.command == "hermes":

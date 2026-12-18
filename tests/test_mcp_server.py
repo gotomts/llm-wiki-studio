@@ -23,15 +23,21 @@ ANSWER = "Noted: Atlas nightly backups go to the cold archive bucket from now on
 COMMAND = [sys.executable, "-m", "llm_wiki_studio.cli", "mcp"]
 
 
-def env(data_dir: Path) -> dict[str, str]:
+def server_env(data_dir: Path) -> dict[str, str]:
     return {"LLM_WIKI_STUDIO_DATA_DIR": str(data_dir), "LLM_WIKI_STUDIO_CURATOR": "deterministic"}
 
 
-def session(data_dir: Path, *calls: tuple[str, dict[str, Any]]) -> Any:
+def session(
+    data_dir: Path,
+    *calls: tuple[str, dict[str, Any]],
+    command: list[str] = COMMAND,
+    env: dict[str, str] | None = None,
+) -> Any:
     """Run the calls in one new server process; return listed tools and each result."""
+    environment = env if env is not None else server_env(data_dir)
 
     async def main() -> Any:
-        params = StdioServerParameters(command=COMMAND[0], args=COMMAND[1:], env=env(data_dir))
+        params = StdioServerParameters(command=command[0], args=command[1:], env=environment)
         async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
             await client.initialize()
             tools = (await client.list_tools()).tools
