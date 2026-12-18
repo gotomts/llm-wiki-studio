@@ -165,7 +165,7 @@ class MemoryService:
 
     def capture(self, turn: CaptureInput) -> CaptureOutput:
         result = self.studio.lifecycle.capture(
-            TurnInput(**turn.model_dump(exclude={"contradicts", "url"}), url=turn.url)
+            TurnInput(**turn.model_dump(exclude={"contradicts"}))
         )
         conflicts = []
         if result.id is not None and turn.contradicts:
