@@ -29,10 +29,11 @@ class ExportedMessage:
     timestamp: datetime
     platform_message_id: str | None
     url: str | None
+    from_owner: bool
 
     @property
     def is_owner_statement(self) -> bool:
-        return self.role == "user" and self.platform_message_id is not None
+        return self.role == "user" and self.platform_message_id is not None and self.from_owner
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class ExportedSession:
     guild_id: str | None
     channel_id: str | None
     started_at: datetime
+    owner_name: str | None
     messages: list[ExportedMessage]
 
 
@@ -92,6 +94,9 @@ def parse_export(path: Path, *, discord_guild_id: str | None = None) -> Exported
         platform = str(origin.get("platform") or data.get("source") or "unknown")
         guild_id = discord_guild_id or origin.get("guild_id")
         channel_id = origin.get("thread_id") or origin.get("chat_id") or data.get("chat_id")
+        # The export has no per-message author id; the gateway's "[Name]" prefix compared
+        # with the session originator is the only authorship signal it provides.
+        owner_name = origin.get("user_name") or None
         messages = []
         for raw in data.get("messages") or []:
             if not _is_conversational(raw):
@@ -111,6 +116,7 @@ def parse_export(path: Path, *, discord_guild_id: str | None = None) -> Exported
                     timestamp=_timestamp(raw["timestamp"]),
                     platform_message_id=pmid,
                     url=url,
+                    from_owner=speaker == owner_name,
                 )
             )
         return ExportedSession(
@@ -121,6 +127,7 @@ def parse_export(path: Path, *, discord_guild_id: str | None = None) -> Exported
             guild_id=guild_id,
             channel_id=channel_id,
             started_at=_timestamp(data["started_at"]),
+            owner_name=owner_name,
             messages=messages,
         )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:

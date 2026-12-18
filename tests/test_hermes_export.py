@@ -25,7 +25,7 @@ def test_keeps_only_conversational_messages() -> None:
 
     uids = [m.uid for m in session.messages]
     # tool calls, tool output, session_meta, steer and internal notifications are dropped
-    assert uids == ["uid0000", "uid0004", "uid0005", "uid0008", "uid0009", "uid0010"]
+    assert uids == ["uid0000", "uid0004", "uid0005", "uid0008", "uid0009", "uid0010", "uid0012"]
     assert all("SYNTHETIC SYSTEM PROMPT" not in m.text for m in session.messages)
 
 
@@ -84,3 +84,12 @@ def test_rejects_multi_session_export(tmp_path: Path) -> None:
 
     with pytest.raises(ExportError, match="exactly one session"):
         parse_export(path)
+
+
+def test_only_the_session_owner_makes_owner_statements() -> None:
+    session = parse_export(FIXTURE)
+
+    other = next(m for m in session.messages if m.speaker == "Mallory")
+    assert other.platform_message_id is not None
+    assert not other.is_owner_statement  # evidence, never a fact or Hermes context
+    assert session.owner_name == "Robin"

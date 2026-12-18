@@ -188,7 +188,7 @@ def test_overview_api_contract(client: TestClient) -> None:
     assert data["project"] == "atlas"
     assert data["counts"] == {
         "topics": 1,
-        "evidence": 6,
+        "evidence": 7,
         "current_facts": 2,
         "superseded_facts": 0,
         "questions": 0,
@@ -213,12 +213,23 @@ def test_cross_origin_posts_are_rejected_before_hermes_runs(
     assert not argv_file.exists()  # Hermes was never invoked
 
 
-def test_same_origin_and_tailnet_origins_are_allowed(client: TestClient) -> None:
-    for origin in ("http://testserver", "https://studio-host.example-tailnet.ts.net"):
+def test_only_the_studio_own_origin_may_write(client: TestClient) -> None:
+    tailnet = "studio-host.example-tailnet.ts.net"
+    allowed = [
+        {"Origin": "http://testserver"},
+        {"Origin": f"https://{tailnet}", "Host": tailnet},
+        # Tailscale Serve may rewrite Host to the local listener and forward the public name.
+        {"Origin": f"https://{tailnet}", "Host": "127.0.0.1", "X-Forwarded-Host": tailnet},
+    ]
+    for headers in allowed:
         response = client.post(
-            "/ask", data={"question": "hello"}, headers={"Origin": origin}, follow_redirects=False
+            "/ask", data={"question": "hello"}, headers=headers, follow_redirects=False
         )
-        assert response.status_code == 303, origin
+        assert response.status_code == 303, headers
+    # Another tailnet's (possibly public Funnel) *.ts.net page is a different origin.
+    for origin in ("https://attacker.ts.net", "null", "http://testserver.evil.example"):
+        response = client.post("/ask", data={"question": "x"}, headers={"Origin": origin})
+        assert response.status_code == 403, origin
 
 
 def test_unknown_host_header_is_rejected(client: TestClient) -> None:

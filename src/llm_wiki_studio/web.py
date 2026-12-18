@@ -33,14 +33,15 @@ class CorrectionIn(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
-def _host_allowed(host: str | None, allowed: tuple[str, ...]) -> bool:
-    """Same matching as TrustedHostMiddleware: exact names or `*.suffix` wildcards."""
-    if not host:
-        return False
-    return any(
-        host == pattern or (pattern.startswith("*.") and host.endswith(pattern[1:]))
-        for pattern in allowed
-    )
+def _same_origin(source: str, request: Request) -> bool:
+    """True when Origin/Referer names the address this request was sent to.
+
+    Tailscale Serve may forward with Host rewritten and the public name in
+    X-Forwarded-Host; a cross-site browser form cannot set either header.
+    """
+    netloc = urlsplit(source).netloc
+    served_as = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
+    return bool(netloc) and netloc in served_as
 
 
 def _dump(value: Any) -> Any:
@@ -65,10 +66,11 @@ def create_app(studio: Studio) -> FastAPI:
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         # Any page open in the owner's browser could otherwise POST to the local Studio and
-        # make Hermes act. Browsers send Origin (or Referer) on cross-site form posts.
+        # make Hermes act. Browsers send Origin (or Referer) on cross-site form posts; only
+        # the Studio's own exact origin may write. Wildcards are for Host names only.
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             source = request.headers.get("origin") or request.headers.get("referer")
-            if source and not _host_allowed(urlsplit(source).hostname, allowed):
+            if source and not _same_origin(source, request):
                 return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
         return await call_next(request)
 

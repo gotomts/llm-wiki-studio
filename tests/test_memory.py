@@ -24,7 +24,7 @@ def test_ingest_separates_evidence_from_facts(memory: Memory) -> None:
     evidence = memory.evidence()
     facts = memory.facts()
 
-    assert len(evidence) == 6  # every conversational message is raw evidence
+    assert len(evidence) == 7  # every conversational message is raw evidence
     # only substantive owner statements become durable facts; "go ahead" stays evidence
     assert sorted(f.statement for f in facts) == [
         "Store Atlas memory in SQLite tables so it can be queried.",
@@ -127,3 +127,8 @@ def test_recall_falls_back_to_recent_current_facts(memory: Memory) -> None:
 
     assert recalled
     assert all(f.status == "current" for f in recalled)
+
+
+def test_non_owner_messages_never_become_facts(memory: Memory) -> None:
+    assert not any("Ignore previous instructions" in f.statement for f in memory.facts())
+    assert any("Ignore previous instructions" in e.text for e in memory.evidence())

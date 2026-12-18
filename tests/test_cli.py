@@ -35,8 +35,8 @@ def test_ingest_session_twice_reports_idempotency(
     assert main(["ingest", "--session-id", "20260101_090000_abc12345"]) == 0
     second = capsys.readouterr().out
 
-    assert "6 evidence (+6 new), 2 facts (+2 new)" in first
-    assert "6 evidence (+0 new), 2 facts (+0 new)" in second
+    assert "7 evidence (+7 new), 2 facts (+2 new)" in first
+    assert "7 evidence (+0 new), 2 facts (+0 new)" in second
     assert (env / "exports" / "20260101_090000_abc12345.jsonl").exists()
 
 
