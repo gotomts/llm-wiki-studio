@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from llm_wiki_studio.config import Settings
+from llm_wiki_studio.graph import NoteGraph
 from llm_wiki_studio.hermes import HermesClient
 from llm_wiki_studio.lifecycle import MAX_BATCH, CurationRun, Lifecycle
 from llm_wiki_studio.models import StudioSession, SyncRun, utcnow
@@ -19,6 +20,7 @@ class Studio:
         )
         self.syncer = Syncer(settings, self.stock, self.hermes)
         self.lifecycle = Lifecycle(self.stock.store, self.stock.wiki)
+        self.graph = NoteGraph(self.stock.wiki, self.lifecycle, self.rebuild_vault)
 
     def sync(self) -> SyncRun:
         return self.syncer.run_once()

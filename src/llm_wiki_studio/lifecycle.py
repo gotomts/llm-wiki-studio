@@ -21,7 +21,7 @@ import json
 import re
 import tempfile
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -81,6 +81,7 @@ SECTION = re.compile(r"^## (For future assistant|Update|Sources)\n", re.M)
 FENCED = re.compile(r"```(?:json)?\s*([\s\S]*?)```")
 ARRAY = re.compile(r"(\[.*\])", re.S)
 WIKILINK = re.compile(r"(?<!!)\[\[([^\[\]|#]{1,120})(?:[#|][^\[\]]*)?\]\]")
+LINK_OR_PAIR = re.compile(rf"{WIKILINK.pattern}|\[(?=\[)")
 
 Generate = Callable[[str], str]
 
@@ -140,6 +141,24 @@ def note_type(engine_type: str, name: str) -> NoteType | None:
 def wikilinks(content: str) -> list[str]:
     found = {note_key(m.group(1)): m.group(1).strip() for m in WIKILINK.finditer(content)}
     return [name for key, name in found.items() if key][:MAX_LINKS]
+
+
+def vault_text(text: str, keys: Collection[str] = ()) -> str:
+    """Text for the derived vault, where llmwiki-harness reads every `[[...]]` as a link.
+
+    A wikilink to one of `keys` becomes `[[key|shown text]]`, which the engine resolves to
+    exactly that canonical note; every other `[[` is escaped as `[\\[`, so the engine sees
+    no link that is not one of the note's current, explicit links.
+    """
+
+    def swap(m: re.Match[str]) -> str:
+        if m.group(1) is None or (key := note_key(m.group(1))) not in keys:
+            return "[\\" + m.group(0)[1:]
+        inner = m.group(0)[2:-2]
+        shown = inner.split("|", 1)[1] if "|" in inner else m.group(1).strip()
+        return f"[[{key}|{shown}]]"
+
+    return LINK_OR_PAIR.sub(swap, text)
 
 
 def parse_compiled(text: str) -> Extracted | None:
@@ -401,14 +420,15 @@ class Lifecycle:
     def _project_note(self, note: CompiledNote) -> None:
         current = note.current
         history = [
-            f"- {r.name} ({r.valid_from:%Y-%m-%d} to {r.valid_to:%Y-%m-%d}): {r.content}"
+            f"- {vault_text(r.name)} ({r.valid_from:%Y-%m-%d} to {r.valid_to:%Y-%m-%d}): "
+            f"{vault_text(r.content)}"
             for r in note.history
             if r.valid_to
         ]
         body = "\n".join(
             [
                 "## For future assistant",
-                current.content,
+                vault_text(current.content, {note_key(name) for name in current.links}),
                 "",
                 "## Sources",
                 *(f"- capture {cid}" for cid in current.capture_ids),
@@ -427,7 +447,7 @@ class Lifecycle:
         for other in FOLDERS.values():
             if other != folder:  # a correction may have changed the note's type
                 self.wiki.remove_file(f"{other}/{note.id}.md")
-        self.wiki.write_note(note.id, current.name, body, meta, folder=folder)
+        self.wiki.write_note(note.id, vault_text(current.name), body, meta, folder=folder)
 
     def _topic_of(self, session_id: str) -> str | None:
         return next((t.id for t in self.store.all(Topic) if session_id in t.session_ids), None)

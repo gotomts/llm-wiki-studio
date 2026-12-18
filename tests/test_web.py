@@ -223,6 +223,7 @@ PAGES = (
     "/status",
     "/notes",
     "/captures",
+    "/graph",
     "/no-such-page",
 )
 NAV = (
@@ -231,6 +232,7 @@ NAV = (
     ">Artifacts</a>",
     ">Notes</a>",
     ">Chronicle</a>",
+    ">Graph</a>",
 )
 # One shell phrase per page and locale; stored content never appears in this table.
 SHELL = {
@@ -244,6 +246,7 @@ SHELL = {
     "/status": ("前回の同期", "Last sync"),
     "/notes": ("まだノートはありません", "No compiled notes yet"),
     "/captures": ("まだ記録された発言はありません", "No turns captured yet"),
+    "/graph": ("Wiki グラフ", "Wiki graph"),
     "/no-such-page": ("見つかりません", "Not found"),
 }
 
@@ -705,3 +708,160 @@ def test_chronicle_shows_failed_curation_with_its_last_attempt(
     assert "Waiting for curation" not in page
     api = client.get("/api/captures").json()[0]
     assert api["attempted_at"] and api["curation_error"] == "model unavailable"
+
+
+# -- linked compiled-note graph ----------------------------------------------------
+
+GRAPH_ITEMS = [
+    {"type": "concept", "name": "Artifact versioning", "content": ARTIFACT_POLICY},
+    {
+        "type": "project",
+        "name": "Atlas Studio",
+        "content": "The stock; see [[Should old versions expire?]] and [[Retention policy]].",
+    },
+    {"type": "query", "name": "Should old versions expire?", "content": "Open: storage limits."},
+]
+
+
+def test_api_exposes_the_wiki_graph_with_dead_links_orphans_and_statistics(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio, GRAPH_ITEMS)
+    graph = client.get("/api/graph").json()
+    assert [(n["key"], n["type"], n["orphan"]) for n in graph["nodes"]] == [
+        ("artifact-versioning", "concept", True),
+        ("atlas-studio", "project", False),
+        ("should-old-versions-expire", "query", False),
+    ]
+    assert graph["edges"] == [
+        {"source": "artifact-versioning", "target": "atlas-studio"},
+        {"source": "atlas-studio", "target": "should-old-versions-expire"},
+    ]
+    assert graph["dead_links"] == [
+        {"source": "atlas-studio", "target": "retention-policy", "name": "Retention policy"}
+    ]
+    assert graph["orphans"] == ["artifact-versioning"]
+    assert graph["stats"]["compiled"] == {"notes": 3, "links": 2, "dead_links": 1, "orphans": 1}
+    assert graph["stats"]["engine"]["graph"]["edges"] >= 2
+
+
+def test_api_exposes_a_note_neighborhood(client: TestClient, studio: Studio) -> None:
+    compile_notes(studio, GRAPH_ITEMS)
+    view = client.get("/api/notes/atlas-studio/graph").json()
+    assert view["links"] == [
+        {
+            "name": "Should old versions expire?",
+            "key": "should-old-versions-expire",
+            "exists": True,
+        },
+        {"name": "Retention policy", "key": "retention-policy", "exists": False},
+    ]
+    assert [n["key"] for n in view["backlinks"]] == ["artifact-versioning"]
+    first = client.get("/api/notes/artifact-versioning/graph").json()
+    assert [(n["key"], n["via"]) for n in first["two_hop"]] == [
+        ("should-old-versions-expire", ["atlas-studio"])
+    ]
+    assert client.get("/api/notes/missing/graph").status_code == 404
+
+
+def test_api_updates_and_rebuilds_the_graph_explicitly(client: TestClient, studio: Studio) -> None:
+    compile_notes(studio, GRAPH_ITEMS)
+    updated = client.post("/api/graph/update")
+    assert updated.status_code == 200 and updated.json()["processed"] >= 1
+    assert client.post("/api/graph/update").json() == {"processed": 0}
+    rebuilt = client.post("/api/graph/rebuild").json()
+    assert rebuilt["notes"] >= 3 and "links" in rebuilt
+    cross = client.post("/api/graph/rebuild", headers={"origin": "https://evil.example"})
+    assert cross.status_code == 403
+
+
+def section(page: str, marker: str) -> str:
+    found = re.search(rf'<(\w+)[^>]*id="{marker}".*?</\1>', page, re.S)
+    assert found is not None, marker
+    return found.group(0)
+
+
+def drawn(page: str) -> tuple[set[str], set[tuple[str, str]]]:
+    """Node keys and lines of the drawing ("?" marks a note that is not compiled yet)."""
+    svg = re.search(r"<svg.*?</svg>", page, re.S)
+    assert svg is not None
+    keys = set(re.findall(r'class="graph-node[^"]*"[^>]*data-key="([^"]+)"', svg.group(0)))
+    lines = set(re.findall(r'data-from="([^"]+)" data-to="([^"]+)"', svg.group(0)))
+    return keys, lines
+
+
+def test_graph_page_draws_and_lists_the_same_nodes_links_dead_links_and_orphans(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio, GRAPH_ITEMS)
+    for locale in ("ja", "en"):
+        client.cookies.set(LOCALE_COOKIE, locale)
+        page = unescape(client.get("/graph").text)
+        keys, lines = drawn(page)
+        assert keys == {
+            "artifact-versioning",
+            "atlas-studio",
+            "should-old-versions-expire",
+            "?retention-policy",
+        }
+        assert lines == {
+            ("artifact-versioning", "atlas-studio"),
+            ("atlas-studio", "should-old-versions-expire"),
+            ("atlas-studio", "?retention-policy"),
+        }
+        listed = re.findall(r'href="/notes/([^"]+)"', section(page, "graph-notes"))
+        assert set(listed) == {k for k in keys if not k.startswith("?")}
+        link = r'<li><a href="/notes/([^"]+)">[^<]*</a> → <a href="/notes/([^"]+)">'
+        assert set(re.findall(link, section(page, "graph-links"))) == {
+            line for line in lines if not line[1].startswith("?")
+        }
+        dead = section(page, "graph-dead")
+        assert 'href="/notes/atlas-studio"' in dead and "Retention policy" in dead
+        assert re.findall(r'href="/notes/([^"]+)"', section(page, "graph-orphans")) == [
+            "artifact-versioning"
+        ]
+        assert 'class="graph-node graph-orphan" href="/notes/artifact-versioning"' in page
+
+
+def test_graph_page_shell_follows_the_locale(client: TestClient, studio: Studio) -> None:
+    compile_notes(studio, GRAPH_ITEMS)
+    page = english(client).get("/graph").text
+    assert "Dead links" in page and "Orphans" in page and "explicit" in page
+    client.cookies.set(LOCALE_COOKIE, "ja")
+    ja = client.get("/graph").text
+    assert "リンク切れ" in ja and "孤立" in ja and "Dead links" not in ja
+    assert "Should old versions expire?" in ja  # stored names stay exact
+
+
+def test_note_page_draws_and_lists_its_links_backlinks_and_two_hop_neighbors(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio, GRAPH_ITEMS)
+    page = unescape(english(client).get("/notes/atlas-studio").text)
+    keys, lines = drawn(page)
+    assert keys == {
+        "atlas-studio",
+        "artifact-versioning",
+        "should-old-versions-expire",
+        "?retention-policy",
+    }
+    assert lines == {
+        ("artifact-versioning", "atlas-studio"),
+        ("atlas-studio", "should-old-versions-expire"),
+        ("atlas-studio", "?retention-policy"),
+    }
+    explicit = section(page, "note-links")
+    assert 'href="/notes/should-old-versions-expire"' in explicit
+    assert "Retention policy" in explicit and "not compiled yet" in explicit
+    derived = section(page, "note-backlinks")
+    assert 'href="/notes/artifact-versioning"' in derived
+    assert 'href="/graph"' in page
+
+    first = unescape(client.get("/notes/artifact-versioning").text)
+    keys, lines = drawn(first)
+    assert lines == {
+        ("artifact-versioning", "atlas-studio"),
+        ("atlas-studio", "should-old-versions-expire"),
+    }
+    hop = section(first, "note-two-hop")
+    assert 'href="/notes/should-old-versions-expire"' in hop and 'href="/notes/atlas-studio"' in hop

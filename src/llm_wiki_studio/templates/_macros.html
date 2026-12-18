@@ -39,3 +39,35 @@
 <div class="message-text"><strong>{{ _("User") }}:</strong> {{ c.user }}</div>
 <div class="message-text turn-reply"><strong>{{ _("Assistant") }}:</strong> {{ c.assistant }}</div>
 {%- endmacro %}
+
+{# A derived drawing of the compiled-note graph; the page lists the same notes and links. #}
+{% macro graph_drawing(d, label) -%}
+{% set names = {"backlinks": _("Linked from"), "seed": _("This note"), "links": _("Links to"), "two-hop": _("Two links away")} %}
+<div class="map-viewport" role="region" aria-label="{{ label }}" tabindex="0">
+  <svg class="graph-map" viewBox="0 0 {{ d.width }} {{ d.height }}" width="{{ d.width }}" height="{{ d.height }}" role="group" aria-label="{{ label }}">
+    <defs><marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="graph-arrowhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+    {% for t in d.tiers %}<text class="graph-tier" x="12" y="{{ t.y }}">{{ names[t.kind] }}</text>{% endfor %}
+    {% for l in d.lines %}<path class="graph-line graph-{{ l.kind }}" data-from="{{ l.source }}" data-to="{{ l.target }}" d="{{ l.path }}" marker-end="url(#graph-arrow)"/>{% endfor %}
+    {% for b in d.boxes %}
+    {% set h = d.node_height %}
+    {% if b.href %}<a class="graph-node graph-{{ b.kind }}" href="{{ b.href }}" data-key="{{ b.id }}" aria-label="{{ {'note': _('Note: {title}', title=b.title), 'orphan': _('Orphan note: {title}', title=b.title), 'seed': _('This note: {title}', title=b.title)}[b.kind] }}">{% else %}<g class="graph-node graph-missing" data-key="{{ b.id }}" role="img" aria-label="{{ _('Not compiled yet: {title}', title=b.title) }}">{% endif %}
+      <title>{{ b.title }}</title>
+      <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ d.node_width }}" height="{{ h }}" rx="6"/>
+      <text x="{{ b.x + 12 }}" y="{{ b.y + h // 2 }}" dominant-baseline="central">{{ b.label }}</text>
+    {% if b.href %}</a>{% else %}</g>{% endif %}
+    {% endfor %}
+  </svg>
+</div>
+{%- endmacro %}
+
+{% macro graph_legend(neighborhood=False) -%}
+<ul class="map-legend">
+  {% if neighborhood %}<li><span class="swatch swatch-seed"></span>{{ _("This note") }}</li>{% endif %}
+  <li><span class="swatch swatch-note"></span>{{ _("Compiled note") }}</li>
+  {% if not neighborhood %}<li><span class="swatch swatch-orphan"></span>{{ _("Orphan: no other note links here") }}</li>{% endif %}
+  <li><span class="swatch swatch-missing"></span>{{ _("Not compiled yet") }}</li>
+  <li><span class="swatch swatch-link"></span>{{ _("Explicit link") }}</li>
+  {% if neighborhood %}<li><span class="swatch swatch-derived"></span>{{ _("Derived: another note's link") }}</li>{% endif %}
+  <li><span class="swatch swatch-dead"></span>{{ _("Dead link") }}</li>
+</ul>
+{%- endmacro %}

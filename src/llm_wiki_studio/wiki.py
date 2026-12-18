@@ -45,9 +45,7 @@ class WikiProjection:
         self, name: str, title: str, body: str, meta: dict[str, Any], folder: str = NOTES_DIR
     ) -> None:
         """Write the note `folder/name.md`, replacing any earlier projection."""
-        frontmatter = "\n".join(
-            f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in meta.items()
-        )
+        frontmatter = "\n".join(_field(k, v) for k, v in meta.items())
         self.write_file(f"{folder}/{name}.md", f"---\n{frontmatter}\n---\n# {title}\n\n{body}\n")
 
     def write_file(self, relative: str, text: str) -> None:
@@ -75,3 +73,16 @@ class WikiProjection:
             if path.parent.name == NOTES_DIR and path.stem not in names:
                 names.append(path.stem)
         return names
+
+
+def _field(key: str, value: Any) -> str:
+    """One frontmatter field. Lists are block lists: llmwiki-harness reads an inline
+    `aliases: [...]` by splitting on commas, so "Tokyo, Japan" would become two aliases."""
+    if isinstance(value, list) and value:
+        return "\n".join([f"{key}:", *(f"  - {_scalar(v)}" for v in value)])
+    return f"{key}: {_scalar(value)}"
+
+
+def _scalar(value: Any) -> str:
+    # A JSON escape keeps "[[" in a value from reading as a wikilink to the engine.
+    return json.dumps(value, ensure_ascii=False).replace("[[", "[\\u005b")

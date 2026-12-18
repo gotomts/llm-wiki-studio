@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import graph_drawing, graph_legend, note_type with context %}
+{% set section = "graph" %}
+{% set compiled = graph.stats.compiled %}
+{% block title %}{{ _("Wiki graph") }}{% endblock %}
+{% block main %}
+<h1>{{ _("Wiki graph") }}</h1>
+<p class="lede">{{ _("Compiled notes and the explicit [[wikilinks]] written in them. No link is inferred from similar wording. The graph is derived from the notes and can be rebuilt at any time.") }}</p>
+
+<section class="graph-health" aria-labelledby="health-h">
+  <h2 id="health-h">{{ _("Health") }}</h2>
+  <dl class="facts">
+    <dt>{{ _("Compiled notes") }}</dt><dd>{{ compiled.notes }}</dd>
+    <dt>{{ _("Explicit links") }}</dt><dd>{{ compiled.links }}</dd>
+    <dt>{{ _("Dead links") }}</dt><dd>{{ compiled.dead_links }}</dd>
+    <dt>{{ _("Orphans") }}</dt><dd>{{ compiled.orphans }}</dd>
+    <dt>{{ _("Engine graph") }}</dt><dd>{{ _("{notes} vault files, {edges} resolved links, {dead} unresolved", notes=graph.stats.engine.graph.notes, edges=graph.stats.engine.graph.edges, dead=graph.stats.engine.graph.dead_links) }}</dd>
+  </dl>
+</section>
+
+{% if graph.nodes %}
+<section class="map-section" aria-labelledby="graph-map-h">
+  <h2 id="graph-map-h">{{ _("Graph") }}</h2>
+  <p class="map-intro">{{ _("Each box is a compiled note; each arrow is an explicit link from one note to another. Dashed boxes are orphans, dotted boxes are notes that are linked but not compiled yet.") }}</p>
+  {{ graph_legend() }}
+  {{ graph_drawing(drawing, _("Wiki graph: compiled notes and their explicit links")) }}
+</section>
+
+<section class="graph-lists" aria-labelledby="graph-list-h">
+  <h2 id="graph-list-h">{{ _("The graph as a list") }}</h2>
+  <section id="graph-notes" aria-labelledby="graph-notes-h">
+    <h3 id="graph-notes-h">{{ _("Compiled notes ({n})", n=graph.nodes|length) }}</h3>
+    <ul class="plain">{% for n in graph.nodes %}<li><a href="/notes/{{ n.key }}">{{ n.name }}</a> <span class="kind">{{ note_type(n.type) }}{% if n.orphan %} · {{ _("orphan") }}{% endif %}</span></li>{% endfor %}</ul>
+  </section>
+  <section id="graph-links" aria-labelledby="graph-links-h">
+    <h3 id="graph-links-h">{{ _("Explicit links ({n})", n=graph.edges|length) }}</h3>
+    {% if graph.edges %}<ul class="plain">{% for e in graph.edges %}<li><a href="/notes/{{ e.source }}">{{ names[e.source] }}</a> → <a href="/notes/{{ e.target }}">{{ names[e.target] }}</a></li>{% endfor %}</ul>
+    {% else %}<p class="quiet">{{ _("No note links to another compiled note yet.") }}</p>{% endif %}
+  </section>
+  <section id="graph-dead" aria-labelledby="graph-dead-h">
+    <h3 id="graph-dead-h">{{ _("Dead links ({n})", n=graph.dead_links|length) }}</h3>
+    {% if graph.dead_links %}<ul class="plain">{% for d in graph.dead_links %}<li><a href="/notes/{{ d.source }}">{{ names[d.source] }}</a> → {{ d.name }} <span class="kind">{{ _("not compiled yet") }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="quiet">{{ _("Every link reaches a compiled note.") }}</p>{% endif %}
+  </section>
+  <section id="graph-orphans" aria-labelledby="graph-orphans-h">
+    <h3 id="graph-orphans-h">{{ _("Orphans ({n})", n=graph.orphans|length) }}</h3>
+    <p class="quiet">{{ _("Compiled notes no other compiled note links to. The chronicle, topics and artifacts are left out: they are unlinked by design.") }}</p>
+    {% if graph.orphans %}<ul class="plain">{% for key in graph.orphans %}<li><a href="/notes/{{ key }}">{{ names[key] }}</a></li>{% endfor %}</ul>
+    {% else %}<p class="quiet">{{ _("Every compiled note has a backlink.") }}</p>{% endif %}
+  </section>
+</section>
+{% else %}
+<p>{{ _("No compiled notes yet. Capture turns with <code>llm-wiki-studio capture</code>, then run <code>llm-wiki-studio curate</code>.") }}</p>
+{% endif %}
+{% endblock %}

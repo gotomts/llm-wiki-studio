@@ -234,6 +234,75 @@ JA: dict[str, str] = {
     "Curation failed {when}: {error}": "{when} の整理に失敗しました: {error}",
     "Waiting for curation.": "整理待ち。",
     "No turns captured yet.": "まだ記録された発言はありません。",
+    # wiki graph
+    "Graph": "グラフ",
+    "Wiki graph": "Wiki グラフ",
+    "Compiled notes and the explicit [[wikilinks]] written in them. No link is inferred from "
+    "similar wording. The graph is derived from the notes and can be rebuilt at any time.": (
+        "整理済みノートと、ノートに書かれた明示的な [[wikilink]] です。"
+        "似た言葉からリンクを推測することはありません。"
+        "グラフはノートから導出したもので、いつでも作り直せます。"
+    ),
+    "Health": "健全性",
+    "Explicit links": "明示的なリンク",
+    "Dead links": "リンク切れ",
+    "Orphans": "孤立ノート",
+    "Engine graph": "エンジンのグラフ",
+    "{notes} vault files, {edges} resolved links, {dead} unresolved": (
+        "vault のファイル {notes} 件、解決済みリンク {edges} 件、未解決 {dead} 件"
+    ),
+    "Each box is a compiled note; each arrow is an explicit link from one note to another. "
+    "Dashed boxes are orphans, dotted boxes are notes that are linked but not compiled yet.": (
+        "各ボックスは整理済みノート、各矢印はノートから別のノートへの明示的なリンクです。"
+        "破線のボックスは孤立ノート、点線のボックスはリンクされているもののまだ作成されていないノートです。"
+    ),
+    "Wiki graph: compiled notes and their explicit links": (
+        "Wiki グラフ: 整理済みノートと明示的なリンク"
+    ),
+    "The graph as a list": "グラフの一覧",
+    "Compiled notes ({n})": "整理済みノート（{n}）",
+    "Explicit links ({n})": "明示的なリンク（{n}）",
+    "Dead links ({n})": "リンク切れ（{n}）",
+    "Orphans ({n})": "孤立ノート（{n}）",
+    "orphan": "孤立",
+    "No note links to another compiled note yet.": (
+        "まだ他の整理済みノートにリンクしているノートはありません。"
+    ),
+    "Every link reaches a compiled note.": "すべてのリンクが整理済みノートに届いています。",
+    "Compiled notes no other compiled note links to. The chronicle, topics and artifacts are "
+    "left out: they are unlinked by design.": (
+        "他の整理済みノートからリンクされていないノートです。"
+        "クロニクル、トピック、アーティファクトはもともとリンクしないため対象外です。"
+    ),
+    "Every compiled note has a backlink.": "すべての整理済みノートにバックリンクがあります。",
+    "Compiled note": "整理済みノート",
+    "Orphan: no other note links here": "孤立: 他のノートからリンクされていない",
+    "Not compiled yet": "未作成",
+    "Explicit link": "明示的なリンク",
+    "Derived: another note's link": "導出: 他のノートからのリンク",
+    "Dead link": "リンク切れ",
+    "Note: {title}": "ノート: {title}",
+    "Orphan note: {title}": "孤立ノート: {title}",
+    "This note: {title}": "このノート: {title}",
+    "Not compiled yet: {title}": "未作成: {title}",
+    "This note": "このノート",
+    "Linked from": "被リンク",
+    "Two links away": "2 リンク先",
+    "Explicit: the [[wikilinks]] in this note's current revision.": (
+        "明示的: このノートの現在の版にある [[wikilink]] です。"
+    ),
+    "Derived: compiled notes whose current revision links here.": (
+        "導出: 現在の版でこのノートにリンクしている整理済みノートです。"
+    ),
+    "No other compiled note links here.": "このノートにリンクしている整理済みノートはありません。",
+    "Derived: notes that this note's links link to.": (
+        "導出: このノートのリンク先がさらにリンクしているノートです。"
+    ),
+    "via": "経由:",
+    "No note is two links away.": "2 リンク先のノートはありません。",
+    "Link map": "リンクマップ",
+    "Link map of {title}": "{title} のリンクマップ",
+    "Open the wiki graph": "Wiki グラフを開く",
     # status
     "Studio reads {source} sessions from Hermes and keeps only the configured threads and "
     "channels.": (

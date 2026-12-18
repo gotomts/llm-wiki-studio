@@ -198,3 +198,36 @@ def test_curate_refuses_limits_outside_one_to_the_batch_size(
 ) -> None:
     assert run("curate", "--limit", limit) == 1  # type: ignore[operator]
     assert "limit must be between 1 and 20" in capsys.readouterr().err
+
+
+def test_graph_update_rebuild_and_health_are_cli_operations(
+    run: object, studio: Studio, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from llm_wiki_studio.lifecycle import TurnInput
+
+    studio.lifecycle.capture(
+        TurnInput(source="hermes", session_id="s1", user=USER, assistant="x" * 80)
+    )
+    linked = "The store; it journals with [[Write-ahead logging]] and [[Missing note]]."
+    items = [
+        {"type": "entity", "name": "SQLite", "content": linked},
+        {
+            "type": "concept",
+            "name": "Write-ahead logging",
+            "content": "Readers continue meanwhile.",
+        },
+    ]
+    studio.lifecycle.curate(lambda prompt: json.dumps(items))
+    assert run("graph", "update") == 0  # type: ignore[operator]
+    assert json.loads(capsys.readouterr().out)["processed"] >= 1
+    assert run("graph", "update") == 0  # type: ignore[operator]
+    assert json.loads(capsys.readouterr().out) == {"processed": 0}
+    assert run("graph", "rebuild") == 0  # type: ignore[operator]
+    assert json.loads(capsys.readouterr().out)["notes"] >= 2
+    assert run("graph", "health") == 0  # type: ignore[operator]
+    health = json.loads(capsys.readouterr().out)
+    assert health["edges"] == [{"source": "sqlite", "target": "write-ahead-logging"}]
+    assert health["dead_links"] == [
+        {"source": "sqlite", "target": "missing-note", "name": "Missing note"}
+    ]
+    assert health["orphans"] == ["sqlite"]
