@@ -20,6 +20,8 @@ make init                                   # create ./runtime (git-ignored)
 make ingest SESSION_ID=<hermes-session-id>  # export with --redact and ingest; safe to repeat
 make serve PORT=8765                        # http://127.0.0.1:8765
 make check                                  # format, lint, type check, tests
+make audit                                  # dependency vulnerability and license audit
+make secrets                                # gitleaks secret scan of the git history
 ```
 
 The same commands are available directly as `uv run llm-wiki-studio init | ingest --session-id <id> | ingest --export-file <path> | serve --port <port>`.
@@ -31,7 +33,7 @@ The same commands are available directly as `uv run llm-wiki-studio init | inges
 | `LLM_WIKI_STUDIO_DATA_DIR` | `runtime` | Runtime data: `studio.db`, the llmwiki vault, and redacted exports |
 | `LLM_WIKI_STUDIO_PROJECT` | `llm-wiki-studio` | Project name stamped on every record |
 | `LLM_WIKI_STUDIO_HOST` / `LLM_WIKI_STUDIO_PORT` | `127.0.0.1` / `8765` | Listener; loopback only by default |
-| `LLM_WIKI_STUDIO_ALLOWED_HOSTS` | `127.0.0.1,localhost,*.ts.net` | Host names accepted in `Host` and, for writes, in `Origin`/`Referer`; blocks DNS rebinding and cross-site posts |
+| `LLM_WIKI_STUDIO_ALLOWED_HOSTS` | `127.0.0.1,localhost,*.ts.net` | Host names accepted in the `Host` header (blocks DNS rebinding). Writes additionally require the exact same origin, so cross-site posts are refused |
 | `LLM_WIKI_STUDIO_HERMES_BIN` | `hermes` | Hermes CLI command |
 | `LLM_WIKI_STUDIO_HERMES_TIMEOUT` | `180` | Seconds before a Hermes export or question is killed |
 | `LLM_WIKI_STUDIO_DISCORD_GUILD_ID` | unset | Guild id for jump links when an export does not include one |
@@ -104,17 +106,18 @@ The initial integration target is Hermes Agent, while the architecture is intend
 - **Local-first and private by default.** Personal memory and conversations should not require a public hosted service.
 - **No private memory belongs in this repository.** Tests and examples must use synthetic data only.
 
-## Initial direction
+## PoC scope
 
-The PoC will validate one observable vertical slice:
+The Experience PoC validates one observable vertical slice:
 
-1. ingest a synthetic agent session
+1. ingest one explicitly selected real Hermes session, exported with `--redact` into local runtime data outside the repository (automated tests and fixtures use synthetic sessions only)
 2. retain provenance and authority metadata
 3. persist durable knowledge in an LLM wiki
 4. retrieve it through search and recall
 5. supersede an outdated fact through a correction
 6. generate one diagram-first HTML topic page
-7. verify the result in desktop and mobile browsers
+7. ask Hermes a question and show current Hermes session and task state
+8. verify the result in desktop and mobile browsers
 
 [`llmwiki-harness`](https://github.com/chancelu/llmwiki-harness), which is available under the MIT License, provides the vault, index, and recall used by the PoC. It is a pinned external dependency (`0.6.0`) used through an adapter rather than a fork.
 
@@ -128,9 +131,11 @@ The PoC will validate one observable vertical slice:
 
 Do not commit real agent memory, session transcripts, credentials, personal information, or private artifact URLs to this repository. See [`SECURITY.md`](SECURITY.md) for vulnerability reporting guidance.
 
+CI scans the git history for secrets (gitleaks), audits locked dependencies for known vulnerabilities (pip-audit), and fails if a runtime dependency uses a GPL, LGPL, or AGPL-family license (pip-licenses).
+
 ## License
 
-MIT License. See [`LICENSE`](LICENSE) for details.
+MIT License. See [`LICENSE`](LICENSE) for details. Third-party attributions, including the MIT notice of `llmwiki-harness`, are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Project independence
 
