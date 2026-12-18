@@ -1,7 +1,7 @@
 """Typed records of the authoritative structured memory.
 
-Every durable record carries the authority/provenance contract. HTML and the
-llmwiki-harness vault are projections of these records, never the source of truth.
+The SQLite record store is the source of truth. HTML pages and the llmwiki-harness
+vault are projections of these records, never the only copy of a fact.
 """
 
 from __future__ import annotations
@@ -10,15 +10,16 @@ import hashlib
 from datetime import UTC, datetime
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel
 
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def content_hash(text: str) -> str:
-    return hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
+def content_hash(text: str | bytes) -> str:
+    data = text if isinstance(text, bytes) else " ".join(text.split()).encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
 
 
 def stable_id(prefix: str, *parts: str) -> str:
@@ -26,102 +27,155 @@ def stable_id(prefix: str, *parts: str) -> str:
 
 
 class SourceRef(BaseModel):
-    kind: Literal["hermes-message", "studio-correction", "studio-question"]
+    """Where a record came from: a Hermes session/message and its Discord location."""
+
     session_id: str | None = None
     message_uid: str | None = None
     platform: str | None = None
+    chat_id: str | None = None
     platform_message_id: str | None = None
     url: str | None = None
     timestamp: datetime | None = None
-    evidence_id: str | None = None
-    label: str | None = None
 
 
-class Record(BaseModel):
-    """The authority/provenance contract shared by every durable record."""
+class Stored(BaseModel):
+    """A record persisted in the record store under its deterministic id."""
 
     kind: ClassVar[str]
-
     id: str
-    authority: str
-    valid_from: datetime
-    valid_to: datetime | None = None
-    superseded_by: str | None = None
-    confidence: float = Field(ge=0, le=1)
-    project: str
-    source_refs: list[SourceRef]
-    content_hash: str
-    ingested_at: datetime
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def status(self) -> Literal["current", "superseded"]:
-        return "superseded" if self.superseded_by else "current"
 
 
-class Evidence(Record):
-    """Verbatim raw evidence copied from an agent session."""
+class Evidence(Stored):
+    """One verbatim conversational message, kept for provenance only."""
 
     kind: ClassVar[str] = "evidence"
 
     topic_id: str
     role: str
     speaker: str | None
+    from_owner: bool = False
     text: str
+    source: SourceRef
+    content_hash: str
+    ingested_at: datetime
 
 
-class Fact(Record):
-    """A durable fact derived from evidence or from an owner correction."""
-
-    kind: ClassVar[str] = "fact"
-
-    topic_id: str
-    statement: str
+KnowledgeKind = Literal["decision", "knowledge", "open-question"]
 
 
-class Question(Record):
-    """A Studio question sent to Hermes and its persisted response."""
-
-    kind: ClassVar[str] = "question"
-
-    question: str
-    answer: str | None
-    error: str | None = None
-    hermes_session_id: str | None = None
-    context_fact_ids: list[str] = []
-
-
-class Correction(BaseModel):
-    """History entry linking a superseded fact to its current replacement."""
-
-    kind: ClassVar[str] = "correction"
+class KnowledgeItem(BaseModel):
+    """A curated statement about a topic; `valid_to` marks it as history."""
 
     id: str
-    original_id: str
-    replacement_id: str
-    reason: str
-    corrected_at: datetime
+    kind: KnowledgeKind
+    statement: str
+    source_message_uids: list[str] = []
+    valid_from: datetime
+    valid_to: datetime | None = None
+
+    @property
+    def is_current(self) -> bool:
+        return self.valid_to is None
 
 
-class Topic(BaseModel):
-    """One ingested source session, shown as a topic of the project map."""
+class Topic(Stored):
+    """A durable unit of stock: one Discord thread (or chat) and what it established."""
 
     kind: ClassVar[str] = "topic"
 
-    id: str
     title: str
+    source_title: str
+    summary: str = ""
+    knowledge: list[KnowledgeItem] = []
     platform: str
+    chat_id: str | None
     chat_name: str | None
+    session_ids: list[str] = []
+    source_url: str | None = None
     started_at: datetime
+    last_message_at: datetime
+    created_at: datetime
+    updated_at: datetime
+    synced_at: datetime
+    content_hash: str
+    curated_hash: str | None = None
+    curated_by: Literal["hermes", "deterministic"] | None = None
+    curated_at: datetime | None = None
+
+    @property
+    def current_knowledge(self) -> list[KnowledgeItem]:
+        return [k for k in self.knowledge if k.is_current]
+
+    @property
+    def past_knowledge(self) -> list[KnowledgeItem]:
+        return [k for k in self.knowledge if not k.is_current]
 
 
-class TopicSummary(BaseModel):
-    """Counts derived from the records of one topic."""
-
-    topic: Topic
-    evidence_count: int
-    current_count: int
-    superseded_count: int
+ArtifactSourceType = Literal["hermes", "import", "manual"]
 
 
-StoredRecord = Evidence | Fact | Question | Correction | Topic
+class Artifact(Stored):
+    """A stable, versioned visual HTML artifact. `id` is the caller's artifact key."""
+
+    kind: ClassVar[str] = "artifact"
+
+    title: str
+    description: str = ""
+    topic_ids: list[str] = []
+    sources: list[SourceRef] = []
+    source_type: ArtifactSourceType
+    created_at: datetime
+    updated_at: datetime
+    current_version: int
+    current_hash: str
+
+
+class ArtifactVersion(Stored):
+    """One immutable stored HTML revision of an artifact."""
+
+    kind: ClassVar[str] = "artifact-version"
+
+    artifact_id: str
+    version: int
+    title: str
+    content_hash: str
+    size_bytes: int
+    filename: str
+    source_type: ArtifactSourceType
+    source: SourceRef | None = None
+    created_at: datetime
+
+
+class SyncCursor(Stored):
+    """What sync last saw of one Hermes session. `id` is the Hermes session id."""
+
+    kind: ClassVar[str] = "sync-cursor"
+
+    source: str
+    chat_ids: list[str]
+    change_key: str | None = None
+    topic_id: str | None = None
+    checked_at: datetime
+
+
+class StudioSession(Stored):
+    """A Hermes session Studio itself created (curation); never synchronized back."""
+
+    kind: ClassVar[str] = "studio-session"
+
+    created_at: datetime
+
+
+class SyncRun(Stored):
+    """Outcome of the most recent synchronization pass (`id` is always "last")."""
+
+    kind: ClassVar[str] = "sync-run"
+
+    started_at: datetime
+    finished_at: datetime
+    listed: int = 0
+    matched: int = 0
+    changed: int = 0
+    excluded: int = 0
+    curated: int = 0
+    errors: list[str] = []

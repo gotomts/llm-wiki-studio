@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% set section = "artifacts" %}
+{% set current = shown.version == artifact.current_version %}
+{% set content_url = "/artifacts/" ~ artifact.id ~ "/versions/" ~ shown.version ~ "/content" %}
+{% block title %}{{ artifact.title }}{% endblock %}
+{% block main %}
+<p class="crumbs"><a href="/artifacts">Artifacts</a></p>
+<h1>{{ shown.title }}</h1>
+{% if artifact.description %}<p class="lede">{{ artifact.description }}</p>{% endif %}
+
+{% if not current %}
+<p class="notice">You are viewing version {{ shown.version }} from {{ shown.created_at|day }}. Version {{ artifact.current_version }} is current. <a href="/artifacts/{{ artifact.id }}">View the current version</a></p>
+{% endif %}
+
+<div class="artifact-bar">
+  <p>{% if current %}<span class="current-mark">Version {{ shown.version }}</span>, the current version{% else %}Version {{ shown.version }} of {{ artifact.current_version }}{% endif %}, stored {{ shown.created_at|when }}.</p>
+  <a class="button" href="{{ content_url }}" target="_blank" rel="noopener">Open full view</a>
+</div>
+<iframe class="artifact-frame" src="{{ content_url }}" sandbox="{{ sandbox }}" referrerpolicy="no-referrer" title="{{ shown.title }}, version {{ shown.version }}"></iframe>
+
+<div class="artifact-facts">
+  <section aria-labelledby="origin-h">
+    <h2 id="origin-h">Where it came from</h2>
+    {% if topics %}
+    <p>Topic{{ "s" if topics|length != 1 }}: {% for t in topics %}<a href="/topics/{{ t.id }}">{{ t.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+    {% else %}<p class="quiet">Not linked to a topic yet.</p>{% endif %}
+    <p>{{ {"hermes": "Created by Hermes", "import": "Imported from an existing file", "manual": "Added by hand"}[artifact.source_type] }} on {{ artifact.created_at|day }}.</p>
+    {% for s in artifact.sources if s.url %}
+    <p><a href="{{ s.url }}" rel="noreferrer">Open the source message in Discord</a></p>
+    {% endfor %}
+  </section>
+
+  <section aria-labelledby="versions-h">
+    <h2 id="versions-h">Versions</h2>
+    <table class="versions">
+      <thead><tr><th scope="col">Version</th><th scope="col">Stored</th><th scope="col">Size</th><th scope="col">Open</th></tr></thead>
+      <tbody>
+        {% for v in versions %}
+        <tr{% if v.version == shown.version %} aria-current="true"{% endif %}>
+          <th scope="row">{{ v.version }}{% if v.version == artifact.current_version %} <span class="current-mark">current</span>{% endif %}</th>
+          <td>{{ v.created_at|when }}</td>
+          <td>{{ v.size_bytes|kb }}</td>
+          <td><a href="/artifacts/{{ artifact.id }}?version={{ v.version }}">View</a> <a href="/artifacts/{{ artifact.id }}/versions/{{ v.version }}/content" target="_blank" rel="noopener">Full view</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}

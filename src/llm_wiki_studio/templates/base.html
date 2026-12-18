@@ -3,114 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}LLM Wiki Studio{% endblock %}</title>
-<style>
-:root {
-  --ink: #1b2230; --muted: #5d6677; --line: #d9dde5; --paper: #f5f4f0; --card: #ffffff;
-  --accent: #0f766e; --accent-soft: #d5efe9; --old: #9a6b16; --old-soft: #f6ead2;
-  --bad: #b42318; --bad-soft: #fde8e6; --radius: 14px;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", sans-serif;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; background: var(--paper); color: var(--ink); }
-body { line-height: 1.55; overflow-wrap: anywhere; }
-a { color: var(--accent); }
-.bar { background: var(--ink); color: #fff; }
-.bar .wrap { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: baseline; padding-block: .8rem; }
-.bar a { color: #fff; text-decoration: none; }
-.brand { font-weight: 700; letter-spacing: .01em; }
-.bar nav { display: flex; gap: 1rem; font-size: .92rem; opacity: .85; }
-.wrap { max-width: 1120px; margin: 0 auto; padding-inline: clamp(.75rem, 3vw, 1.5rem); }
-main.wrap { padding-block: 1.25rem 3rem; display: grid; gap: 1.25rem; }
-h1 { font-size: clamp(1.35rem, 4vw, 1.9rem); margin: 0; line-height: 1.25; }
-h2 { font-size: 1.1rem; margin: 0 0 .75rem; display: flex; align-items: center; gap: .5rem; }
-h2 small, .muted { color: var(--muted); font-weight: 400; font-size: .85rem; }
-section.panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(.85rem, 2.5vw, 1.25rem); min-width: 0; }
-.grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; }
-.stats { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); margin: 0; }
-.stat { background: var(--paper); border-radius: 10px; padding: .7rem .85rem; margin: 0; }
-.stat dt { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.stat dd { margin: 0; font-size: 1.6rem; font-weight: 700; }
-svg.diagram { display: block; width: 100%; max-width: 720px; height: auto; margin-inline: auto; }
-svg .edge { fill: none; stroke: var(--line); stroke-width: 2; }
-svg .node rect { stroke-width: 1.5; }
-svg .node-project rect { fill: var(--ink); stroke: var(--ink); }
-svg .node-project text { fill: #fff; }
-svg .node-topic rect { fill: var(--accent-soft); stroke: var(--accent); }
-svg .node-fact rect, svg .node-more rect { fill: var(--card); stroke: var(--line); }
-svg .node-more text { fill: var(--muted); }
-svg a:hover rect, svg a:focus rect { stroke: var(--accent); stroke-width: 2.5; }
-svg .label { font-size: 13px; font-weight: 600; fill: var(--ink); }
-svg .sub { font-size: 11px; fill: var(--muted); }
-svg .node-project .sub { fill: #c9d1de; }
-svg .state rect { stroke-width: 2; }
-svg .state-current rect { fill: var(--accent-soft); stroke: var(--accent); }
-svg .state-superseded rect { fill: var(--old-soft); stroke: var(--old); }
-svg .flow { fill: none; stroke: var(--ink); stroke-width: 1.6; marker-end: url(#arrowhead); }
-.badge { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .1rem .55rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
-.badge.current { background: var(--accent-soft); color: var(--accent); }
-.badge.superseded { background: var(--old-soft); color: var(--old); }
-.badge.error { background: var(--bad-soft); color: var(--bad); }
-.badge.neutral { background: var(--paper); color: var(--muted); }
-ol.flow-list, ul.plain, ol.timeline { list-style: none; margin: 0; padding: 0; }
-ol.flow-list { display: grid; gap: .9rem; }
-.chain { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem; }
-.card { flex: 1 1 260px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: .75rem .9rem; background: var(--card); }
-.card.current { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
-.card.superseded { background: var(--old-soft); border-style: dashed; }
-.card.superseded .statement { text-decoration: line-through; text-decoration-color: var(--old); }
-.card .statement { margin: .35rem 0; font-weight: 600; }
-.card .meta { font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
-.arrow { flex: 0 0 28px; align-self: center; width: 28px; height: 28px; stroke: var(--ink); stroke-width: 2; fill: none; }
-details { margin-top: .5rem; }
-summary { cursor: pointer; color: var(--accent); font-size: .88rem; }
-form { display: grid; gap: .5rem; }
-label { font-size: .85rem; font-weight: 600; }
-textarea, input[type=text], input[type=search] { width: 100%; font: inherit; padding: .55rem .65rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-textarea { min-height: 5.5rem; resize: vertical; }
-button { justify-self: start; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; padding: .55rem 1rem; cursor: pointer; }
-button[disabled] { opacity: .6; cursor: progress; }
-.row { display: flex; gap: .5rem; flex-wrap: wrap; }
-.row > input { flex: 1 1 200px; min-width: 0; }
-.qa { border-top: 1px solid var(--line); padding-top: .75rem; margin-top: .75rem; }
-.qa .q { font-weight: 600; }
-.qa .a { white-space: pre-wrap; margin: .35rem 0; }
-ul.plain li { padding: .55rem 0; border-top: 1px solid var(--line); }
-ul.plain li:first-child { border-top: 0; }
-.notice { border-radius: 10px; padding: .6rem .8rem; background: var(--paper); color: var(--muted); }
-.notice.error { background: var(--bad-soft); color: var(--bad); }
-ol.timeline { position: relative; padding-left: 1.4rem; }
-ol.timeline::before { content: ""; position: absolute; left: .45rem; top: .3rem; bottom: .3rem; width: 2px; background: var(--line); }
-ol.timeline li { position: relative; padding: .25rem 0 .75rem; }
-ol.timeline li::before { content: ""; position: absolute; left: -1.2rem; top: .55rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--card); border: 2px solid var(--accent); }
-ol.timeline li.correction::before { border-color: var(--old); background: var(--old-soft); }
-ol.timeline li.session::before { background: var(--ink); border-color: var(--ink); }
-ol.timeline time { display: block; font-size: .78rem; color: var(--muted); }
-.evidence blockquote { margin: .35rem 0; padding-left: .75rem; border-left: 3px solid var(--line); white-space: pre-wrap; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; }
-@media (max-width: 600px) {
-  .chain { flex-direction: column; }
-  .arrow { transform: rotate(90deg); align-self: center; }
-  .stat dd { font-size: 1.3rem; }
-}
-</style>
+<title>{% block title %}{% endblock %} – LLM Wiki Studio</title>
+<link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
-<header class="bar"><div class="wrap">
-  <a class="brand" href="/">LLM Wiki Studio</a>
-  <nav aria-label="Primary"><a href="/#overview">Overview</a><a href="/#topic-map">Map</a><a href="/#ask">Ask Hermes</a><a href="/#status">Hermes status</a></nav>
-</div></header>
-<main class="wrap">
-{% block content %}{% endblock %}
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <a class="brand" href="/">LLM Wiki Studio</a>
+    <nav class="primary" aria-label="Primary">
+      <a href="/topics"{% if section == "topics" %} aria-current="page"{% endif %}>Topics</a>
+      <a href="/artifacts"{% if section == "artifacts" %} aria-current="page"{% endif %}>Artifacts</a>
+    </nav>
+    {% if section != "home" %}
+    <form class="quick-search" action="/search" method="get" role="search">
+      <label class="visually-hidden" for="quick-q">Search topics and artifacts</label>
+      <input id="quick-q" type="search" name="q" value="{{ query }}" placeholder="Search the stock">
+      <button type="submit">Search</button>
+    </form>
+    {% endif %}
+  </div>
+</header>
+<main id="main" class="wrap">
+{% block main %}{% endblock %}
 </main>
-<script>
-// Disable submit buttons while a slow request (e.g. a Hermes question) is running.
-document.querySelectorAll("form[method=post]").forEach((form) => {
-  form.addEventListener("submit", () => {
-    const button = form.querySelector("button");
-    if (button) { button.disabled = true; button.textContent = button.dataset.busy || "Working…"; }
-  });
-});
-</script>
+<footer class="wrap footer">
+  <p>
+    {% if last_sync %}Synchronized with Hermes {{ last_sync.finished_at|when }}{% if last_sync.errors %}, with {{ last_sync.errors|length }} problem{{ "s" if last_sync.errors|length != 1 }}{% endif %}.
+    {% else %}Not synchronized with Hermes yet.{% endif %}
+    <a href="/status">Sync status</a>
+  </p>
+</footer>
 </body>
 </html>

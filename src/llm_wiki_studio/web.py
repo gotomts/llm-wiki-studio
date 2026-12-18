@@ -1,44 +1,78 @@
-"""FastAPI app: server-rendered diagram-first pages plus a JSON API."""
+"""FastAPI app: a server-rendered knowledge and artifact library plus a JSON API."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import json
+import threading
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from llm_wiki_studio import diagrams
-from llm_wiki_studio.memory import CorrectionError
-from llm_wiki_studio.models import Correction, Fact
-from llm_wiki_studio.studio import MAX_QUESTION_CHARS, QuestionError, Studio
+from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput, RegisterResult
+from llm_wiki_studio.models import (
+    Artifact,
+    ArtifactSourceType,
+    ArtifactVersion,
+    SourceRef,
+    SyncRun,
+    Topic,
+)
+from llm_wiki_studio.studio import Studio
 
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-templates.env.filters["when"] = lambda dt: dt.strftime("%Y-%m-%d %H:%M UTC") if dt else "—"
+HERE = Path(__file__).parent
+templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.filters["when"] = lambda dt: dt.strftime("%Y-%m-%d %H:%M UTC") if dt else "never"
+templates.env.filters["day"] = lambda dt: dt.strftime("%-d %b %Y") if dt else ""
+templates.env.filters["kb"] = lambda n: f"{max(1, round(n / 1024))} KB"
+
+STUDIO_CSP = (
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; "
+    "frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+# Stored HTML runs in an opaque origin: it can draw and run its own inline code, but
+# cannot read Studio pages, call the Studio API with credentials, reach the network, or
+# navigate the Studio window. Artifacts are self-contained by contract.
+ARTIFACT_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; "
+    "form-action 'none'; base-uri 'none'; frame-ancestors 'self'; "
+    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
+)
+FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox"
+JSON_OVERHEAD = 256 * 1024
 
 
-class QuestionIn(BaseModel):
-    question: str = Field(max_length=MAX_QUESTION_CHARS)
+class SourceIn(BaseModel):
+    session_id: str | None = Field(default=None, max_length=128)
+    chat_id: str | None = Field(default=None, max_length=32)
+    platform_message_id: str | None = Field(default=None, max_length=32)
+    url: str | None = Field(default=None, max_length=500, pattern=r"^https://")
 
 
-class CorrectionIn(BaseModel):
-    statement: str = Field(min_length=1, max_length=2000)
-    reason: str = Field(default="", max_length=500)
+class ArtifactIn(BaseModel):
+    key: str = Field(max_length=80)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    html: str
+    topic_ids: list[str] = Field(default=[], max_length=20)
+    source: SourceIn | None = None
+    source_type: ArtifactSourceType = "hermes"
 
 
 def _same_origin(source: str, request: Request) -> bool:
-    """True when Origin/Referer names the address this request was sent to.
-
-    Tailscale Serve may forward with Host rewritten and the public name in
-    X-Forwarded-Host; a cross-site browser form cannot set either header.
-    """
+    """True when Origin/Referer names the address this request was sent to."""
     netloc = urlsplit(source).netloc
     served_as = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
     return bool(netloc) and netloc in served_as
@@ -49,33 +83,54 @@ def _dump(value: Any) -> Any:
         return value.model_dump(mode="json")
     if isinstance(value, list):
         return [_dump(v) for v in value]
-    if hasattr(value, "__dataclass_fields__"):
-        return {k: _dump(getattr(value, k)) for k in value.__dataclass_fields__}
+    if isinstance(value, dict):
+        return {k: _dump(v) for k, v in value.items()}
     if isinstance(value, datetime):
         return value.isoformat()
     return value
 
 
-def create_app(studio: Studio) -> FastAPI:
-    app = FastAPI(title="LLM Wiki Studio", docs_url=None, redoc_url=None)
-    memory = studio.memory
-    allowed = studio.settings.allowed_hosts
+def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
+    """The Studio app; `sync_interval > 0` runs synchronization in a background thread."""
+    stock = studio.stock
+    artifacts = stock.artifacts
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop = threading.Event()
+        worker = None
+        if sync_interval > 0:
+            worker = threading.Thread(
+                target=studio.syncer.watch, args=(sync_interval, stop), daemon=True
+            )
+            worker.start()
+        yield
+        stop.set()
+        if worker:
+            worker.join(timeout=5)
+
+    app = FastAPI(title="LLM Wiki Studio", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     @app.middleware("http")
-    async def reject_cross_origin_writes(
+    async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        # Any page open in the owner's browser could otherwise POST to the local Studio and
-        # make Hermes act. Browsers send Origin (or Referer) on cross-site form posts; only
-        # the Studio's own exact origin may write. Wildcards are for Host names only.
+        # Any page open in the owner's browser could otherwise POST to the local Studio.
+        # Browsers send Origin (or Referer) on cross-site posts; only the Studio's own
+        # exact origin may write. Sandboxed artifacts send "Origin: null" and are refused.
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             source = request.headers.get("origin") or request.headers.get("referer")
             if source and not _same_origin(source, request):
                 return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers.setdefault("content-security-policy", STUDIO_CSP)
+        response.headers.setdefault("x-content-type-options", "nosniff")
+        response.headers.setdefault("referrer-policy", "no-referrer")
+        return response
 
     # Added last so it runs first: refuses DNS-rebinding requests for unknown host names.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(studio.settings.allowed_hosts))
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
@@ -84,145 +139,189 @@ def create_app(studio: Studio) -> FastAPI:
         return templates.TemplateResponse(
             request,
             "error.html",
-            {"status": exc.status_code, "detail": exc.detail},
+            {"status": exc.status_code, "detail": exc.detail, "last_sync": last_sync()},
             status_code=exc.status_code,
         )
 
-    def overview_data() -> dict[str, Any]:
-        facts = memory.facts()
-        return {
-            "project": studio.settings.project,
-            "hermes_home": str(studio.hermes.home),
-            "counts": {
-                "topics": len(memory.topics()),
-                "evidence": len(memory.evidence()),
-                "current_facts": sum(f.status == "current" for f in facts),
-                "superseded_facts": sum(f.status == "superseded" for f in facts),
-                "questions": len(memory.questions()),
-            },
-            "topics": memory.topic_summaries(),
-        }
+    def last_sync() -> SyncRun | None:
+        return stock.store.get(SyncRun, "last")
 
-    def require_fact(fact_id: str) -> Fact:
-        fact = memory.get_fact(fact_id)
-        if fact is None:
-            raise HTTPException(404, "unknown fact")
-        return fact
+    def render(request: Request, name: str, **context: Any) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, name, {"last_sync": last_sync(), "query": "", **context}
+        )
 
-    def apply_correction(fact_id: str, statement: str, reason: str) -> Correction:
-        require_fact(fact_id)
-        try:
-            return memory.correct(fact_id, statement, reason=reason)
-        except CorrectionError as exc:
-            raise HTTPException(409, str(exc)) from exc
+    def require_topic(topic_id: str) -> Topic:
+        topic = stock.topic(topic_id)
+        if topic is None:
+            raise HTTPException(404, "No topic with this address.")
+        return topic
+
+    def require_artifact(key: str) -> Artifact:
+        artifact = artifacts.get(key)
+        if artifact is None:
+            raise HTTPException(404, "No artifact with this address.")
+        return artifact
+
+    def topic_view(topic: Topic) -> dict[str, Any]:
+        return {"topic": topic, "artifacts": stock.artifacts_for(topic)}
 
     # -- pages ---------------------------------------------------------------
 
     @app.get("/", response_class=HTMLResponse)
-    def overview(request: Request, q: str = "") -> HTMLResponse:
-        data = overview_data()
-        return templates.TemplateResponse(
+    def home(request: Request) -> HTMLResponse:
+        return render(
             request,
-            "overview.html",
-            {
-                **data,
-                "map": diagrams.topic_map(data["project"], data["topics"], memory.facts()),
-                "query": q,
-                "hits": memory.search(q) if q.strip() else [],
-                "questions": memory.questions()[:10],
-                "sessions": studio.sessions(),
-                "tasks": studio.tasks(),
-                "max_question": MAX_QUESTION_CHARS,
-            },
+            "home.html",
+            recent=stock.recent(),
+            topics=[topic_view(t) for t in stock.topics()],
+            artifacts=artifacts.all(),
         )
+
+    @app.get("/search", response_class=HTMLResponse)
+    def search(request: Request, q: str = "") -> HTMLResponse:
+        hits = stock.search(q) if q.strip() else []
+        views = [
+            {"hit": h, "artifacts": stock.artifacts_for(h.topic) if h.topic else []} for h in hits
+        ]
+        return render(request, "search.html", query=q, results=views)
+
+    @app.get("/topics", response_class=HTMLResponse)
+    def topics(request: Request) -> HTMLResponse:
+        return render(request, "topics.html", topics=[topic_view(t) for t in stock.topics()])
 
     @app.get("/topics/{topic_id}", response_class=HTMLResponse)
     def topic_page(request: Request, topic_id: str) -> HTMLResponse:
-        topic = memory.topic(topic_id)
-        if topic is None:
-            raise HTTPException(404, "unknown topic")
-        return templates.TemplateResponse(
+        topic = require_topic(topic_id)
+        return render(
             request,
             "topic.html",
-            {
-                "project": studio.settings.project,
-                "topic": topic,
-                "chains": diagrams.decision_chains(memory, topic_id),
-                "timeline": diagrams.timeline(memory, topic_id),
-                "transitions": diagrams.transitions(memory, topic_id),
-                "evidence": memory.evidence(topic_id),
+            **topic_view(topic),
+            related=stock.related_topics(topic),
+            source_count=len(stock.evidence(topic_id)),
+        )
+
+    @app.get("/topics/{topic_id}/sources", response_class=HTMLResponse)
+    def topic_sources(request: Request, topic_id: str) -> HTMLResponse:
+        topic = require_topic(topic_id)
+        return render(request, "sources.html", topic=topic, messages=stock.evidence(topic_id))
+
+    @app.get("/artifacts", response_class=HTMLResponse)
+    def artifact_library(request: Request) -> HTMLResponse:
+        views = [{"artifact": a, "topics": stock.topics_for(a)} for a in artifacts.all()]
+        return render(request, "artifacts.html", artifacts=views)
+
+    @app.get("/artifacts/{key}", response_class=HTMLResponse)
+    def artifact_page(request: Request, key: str, version: int | None = None) -> HTMLResponse:
+        artifact = require_artifact(key)
+        shown = artifacts.version(key, version or artifact.current_version)
+        if shown is None:
+            raise HTTPException(404, f"{artifact.title} has no version {version}.")
+        return render(
+            request,
+            "artifact.html",
+            artifact=artifact,
+            shown=shown,
+            versions=list(reversed(artifacts.versions(key))),
+            topics=stock.topics_for(artifact),
+            sandbox=FRAME_SANDBOX,
+        )
+
+    @app.get("/artifacts/{key}/versions/{number}/content")
+    def artifact_content(key: str, number: int) -> Response:
+        html = artifacts.content(key, number)
+        if html is None:
+            raise HTTPException(404, "No stored HTML for this version.")
+        return Response(
+            html,
+            media_type="text/html; charset=utf-8",
+            headers={
+                "content-security-policy": ARTIFACT_CSP,
+                "cache-control": "private, max-age=31536000, immutable",
             },
         )
 
-    @app.post("/ask")
-    def ask_form(question: str = Form(...)) -> RedirectResponse:
-        try:
-            studio.ask(question)
-        except QuestionError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        return RedirectResponse("/#answers", status_code=303)
-
-    @app.post("/facts/{fact_id}/correct")
-    def correct_form(
-        fact_id: str, statement: str = Form(...), reason: str = Form("")
-    ) -> RedirectResponse:
-        correction = apply_correction(fact_id, statement, reason)
-        fact = require_fact(correction.replacement_id)
-        return RedirectResponse(f"/topics/{fact.topic_id}#transitions", status_code=303)
+    @app.get("/status", response_class=HTMLResponse)
+    def status(request: Request) -> HTMLResponse:
+        return render(request, "status.html", settings=studio.settings)
 
     # -- JSON API ------------------------------------------------------------
 
-    @app.get("/api/overview")
-    def api_overview() -> Any:
-        return _dump(overview_data())
+    def registration(result: RegisterResult) -> dict[str, Any]:
+        return {
+            "status": result.status,
+            "artifact": _dump(result.artifact),
+            "version": _dump(result.version),
+            "url": studio.artifact_url(result.artifact.id),
+        }
 
-    @app.get("/api/topics/{topic_id}")
-    def api_topic(topic_id: str) -> Any:
-        topic = memory.topic(topic_id)
-        if topic is None:
-            raise HTTPException(404, "unknown topic")
+    @app.post("/api/artifacts")
+    async def api_register(request: Request) -> JSONResponse:
+        limit = artifacts.max_bytes * 2 + JSON_OVERHEAD  # JSON escaping may double the size
+        if int(request.headers.get("content-length") or 0) > limit:
+            raise HTTPException(413, "artifact registration is too large")
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > limit:
+                raise HTTPException(413, "artifact registration is too large")
+        try:
+            data = ArtifactIn.model_validate(json.loads(body))
+        except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
+            raise HTTPException(422, f"invalid artifact registration: {exc}") from exc
+        html = data.html.encode("utf-8")
+        if len(html) > artifacts.max_bytes:
+            raise HTTPException(413, f"artifact HTML exceeds {artifacts.max_bytes} bytes")
+        try:
+            result = artifacts.register(
+                ArtifactInput(
+                    key=data.key,
+                    title=data.title,
+                    description=data.description,
+                    html=html,
+                    topic_ids=data.topic_ids,
+                    source=SourceRef(**data.source.model_dump()) if data.source else None,
+                    source_type=data.source_type,
+                )
+            )
+        except ArtifactError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return JSONResponse(
+            registration(result), status_code=201 if result.status != "unchanged" else 200
+        )
+
+    @app.get("/api/artifacts")
+    def api_artifacts() -> Any:
+        return _dump(artifacts.all())
+
+    @app.get("/api/artifacts/{key}")
+    def api_artifact(key: str) -> Any:
+        artifact = require_artifact(key)
+        versions: list[ArtifactVersion] = artifacts.versions(key)
         return _dump(
             {
-                "topic": topic,
-                "facts": memory.facts(topic_id),
-                "evidence": memory.evidence(topic_id),
-                "chains": [
-                    [f.id for f in chain] for chain in diagrams.decision_chains(memory, topic_id)
-                ],
+                "artifact": artifact,
+                "versions": versions,
+                "topics": [t.id for t in stock.topics_for(artifact)],
+                "url": studio.artifact_url(key),
             }
         )
 
-    @app.get("/api/facts/{fact_id}")
-    def api_fact(fact_id: str) -> Any:
-        return _dump({"fact": require_fact(fact_id), "history": memory.history(fact_id)})
+    @app.get("/api/topics")
+    def api_topics() -> Any:
+        return _dump(stock.topics())
 
-    @app.post("/api/facts/{fact_id}/corrections", status_code=201)
-    def api_correct(fact_id: str, body: CorrectionIn) -> Any:
-        return _dump(apply_correction(fact_id, body.statement, body.reason))
+    @app.get("/api/topics/{topic_id}")
+    def api_topic(topic_id: str) -> Any:
+        return _dump(topic_view(require_topic(topic_id)))
 
     @app.get("/api/search")
     def api_search(q: str) -> Any:
-        return _dump(memory.search(q))
+        return _dump(stock.search(q))
 
-    @app.get("/api/sessions")
-    def api_sessions() -> Any:
-        return _dump(studio.sessions())
-
-    @app.get("/api/tasks")
-    def api_tasks() -> Any:
-        return _dump(studio.tasks())
-
-    @app.get("/api/questions")
-    def api_questions() -> Any:
-        return _dump(memory.questions())
-
-    @app.post("/api/questions")
-    def api_ask(body: QuestionIn) -> JSONResponse:
-        try:
-            record = studio.ask(body.question)
-        except QuestionError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        return JSONResponse(_dump(record), status_code=502 if record.error else 201)
+    @app.get("/api/status")
+    def api_status() -> Any:
+        return _dump(last_sync())
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

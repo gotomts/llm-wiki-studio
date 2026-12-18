@@ -1,7 +1,7 @@
 """Boundary to the Hermes Agent CLI.
 
 Every call is an argument array (never a shell), runs with a bounded timeout and
-reports failures as HermesError so callers can degrade one panel, not the page.
+reports failures as HermesError so one failed call never stops a sync pass.
 """
 
 from __future__ import annotations
@@ -14,9 +14,6 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-from pydantic import BaseModel, ConfigDict, ValidationError
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 STATUS_TIMEOUT = 30.0
@@ -40,17 +37,6 @@ class SessionRow:
     last_active: str
 
 
-class TaskRow(BaseModel):
-    """A Kanban task as Hermes reports it; unknown fields are kept, not interpreted."""
-
-    model_config = ConfigDict(extra="allow")
-
-    id: str
-    title: str = ""
-    status: str = "unknown"
-    assignee: str | None = None
-
-
 def resolve_hermes_home(env: Mapping[str, str]) -> Path:
     """The active Hermes home: $HERMES_HOME, or the documented default when unset."""
     value = env.get("HERMES_HOME")
@@ -69,12 +55,12 @@ class HermesClient:
         self.home = home or resolve_hermes_home(os.environ)
         self.timeout = timeout
 
-    def _run(self, args: list[str], timeout: float) -> str:
+    def _run(self, args: list[str], timeout: float, stdin: str | None = None) -> str:
         env = {**os.environ, "HERMES_HOME": str(self.home)}
         try:
             proc = subprocess.Popen(
                 [*self.command, *args],
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -84,7 +70,7 @@ class HermesClient:
         except FileNotFoundError as exc:
             raise HermesError(f"Hermes CLI not found: {self.command[0]}") from exc
         try:
-            stdout, stderr = proc.communicate(timeout=timeout)
+            stdout, stderr = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.communicate()
@@ -117,11 +103,30 @@ class HermesClient:
             raise HermesError(f"hermes did not write an export for {session_id}")
         return out
 
-    def ask(self, query: str) -> HermesAnswer:
-        # `--query=` keeps a query that starts with "-" from being parsed as an option.
+    def curate(self, prompt: str) -> HermesAnswer:
+        """One read-only model turn, recorded by Hermes as a hidden `tool` session.
+
+        The prompt travels on stdin, never argv. Project rules, memory and preloaded
+        skills are not injected, and only the harmless `todo` toolset is enabled.
+        """
         stdout = self._run(
-            ["chat", f"--query={query}", "--format", "stream-json", "--source", "tool"],
+            [
+                "chat",
+                "--query-file",
+                "-",
+                "--oneshot",
+                "--format",
+                "stream-json",
+                "--source",
+                "tool",
+                "--ignore-rules",
+                "--toolsets",
+                "todo",
+                "--max-turns",
+                "1",
+            ],
             self.timeout,
+            stdin=prompt,
         )
         result = None
         for line in stdout.splitlines():
@@ -141,20 +146,9 @@ class HermesClient:
             text=str(result.get("text") or ""), session_id=result.get("session_id") or None
         )
 
-    def list_sessions(self, limit: int = 20) -> list[SessionRow]:
-        return parse_sessions_table(
-            self._run(["sessions", "list", "--limit", str(limit)], STATUS_TIMEOUT)
-        )
-
-    def list_tasks(self) -> list[TaskRow]:
-        stdout = self._run(["kanban", "list", "--json"], STATUS_TIMEOUT)
-        try:
-            data: Any = json.loads(stdout)
-            if not isinstance(data, list):
-                raise TypeError("expected a JSON list")
-            return [TaskRow.model_validate(item) for item in data]
-        except (json.JSONDecodeError, TypeError, ValidationError) as exc:
-            raise HermesError(f"unexpected `hermes kanban list --json` output: {exc}") from exc
+    def list_sessions(self, *, source: str, limit: int) -> list[SessionRow]:
+        args = ["sessions", "list", "--source", source, "--limit", str(limit)]
+        return parse_sessions_table(self._run(args, min(self.timeout, STATUS_TIMEOUT)))
 
 
 def parse_sessions_table(text: str) -> list[SessionRow]:
@@ -163,6 +157,8 @@ def parse_sessions_table(text: str) -> list[SessionRow]:
     Columns are padded by character count, so header offsets slice every row.
     """
     lines = text.splitlines()
+    if text.strip() == "No sessions found.":
+        return []
     header = next((i for i, line in enumerate(lines) if line.startswith("Title")), None)
     if header is None or not all(h in lines[header] for h in ("Preview", "Last Active", "ID")):
         raise HermesError("unrecognized `hermes sessions list` output")

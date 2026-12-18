@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import topic_entry %}
+{% set section = "topics" %}
+{% block title %}Topics{% endblock %}
+{% block main %}
+<h1>Topics</h1>
+<p class="lede">Each topic is one synchronized conversation thread and what it established, newest first.</p>
+{% if topics %}
+<ul class="topic-list">
+  {% for view in topics %}{{ topic_entry(view) }}{% endfor %}
+</ul>
+{% else %}
+<p>No topics yet. Run <code>llm-wiki-studio sync</code> to bring in the configured Discord threads.</p>
+{% endif %}
+{% endblock %}

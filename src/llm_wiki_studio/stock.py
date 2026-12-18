@@ -1,0 +1,289 @@
+"""The knowledge stock: topics curated from conversations, their evidence and artifacts."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from llm_wiki_studio.artifacts import DEFAULT_MAX_BYTES, ArtifactRepository
+from llm_wiki_studio.curation import Curation
+from llm_wiki_studio.hermes_export import ExportedSession, discord_jump_url
+from llm_wiki_studio.models import (
+    Artifact,
+    Evidence,
+    KnowledgeItem,
+    SourceRef,
+    Topic,
+    content_hash,
+    stable_id,
+    utcnow,
+)
+from llm_wiki_studio.store import RecordStore
+from llm_wiki_studio.wiki import WikiProjection
+
+# Topic fields re-read from Hermes on every ingest; everything else is Studio's own state.
+SOURCE_FIELDS = (
+    "source_title",
+    "platform",
+    "chat_id",
+    "chat_name",
+    "source_url",
+    "last_message_at",
+    "synced_at",
+    "content_hash",
+)
+
+
+class SearchHit(BaseModel):
+    kind: Literal["topic", "artifact"]
+    via: Literal["stock", "conversation"] = "stock"
+    topic: Topic | None = None
+    artifact: Artifact | None = None
+
+
+class RecentItem(BaseModel):
+    at: datetime
+    topic: Topic | None = None
+    artifact: Artifact | None = None
+
+
+def topic_id_for(session: ExportedSession) -> str:
+    """One topic per Discord thread/chat; a session without a chat is its own topic."""
+    platform = re.sub(r"[^a-z0-9]", "", session.platform.lower()) or "chat"
+    if session.channel_id and session.channel_id.isdigit():
+        return f"{platform}-{session.channel_id}"
+    return f"{platform}-{re.sub(r'[^a-z0-9_-]', '-', session.session_id.lower())}"[:128]
+
+
+def source_title(session: ExportedSession) -> str:
+    """The thread name ("channel / thread" keeps only the thread), else the session title."""
+    name = (session.chat_name or "").rsplit(" / ", 1)[-1].strip()
+    return name or session.title
+
+
+class Stock:
+    def __init__(self, data_dir: Path, *, max_artifact_bytes: int = DEFAULT_MAX_BYTES) -> None:
+        self.store = RecordStore(data_dir / "studio.db")
+        self.wiki = WikiProjection(data_dir / "vault")
+        self.artifacts = ArtifactRepository(
+            self.store, self.wiki, data_dir / "artifacts", max_bytes=max_artifact_bytes
+        )
+
+    # -- writes ----------------------------------------------------------------
+
+    def ingest(self, session: ExportedSession) -> str:
+        """Store new evidence of one session and refresh its topic; returns the topic id."""
+        topic_id = topic_id_for(session)
+        now = utcnow()
+        new: list[Evidence] = []
+        with self.store.transaction():
+            for message in session.messages:
+                evidence = Evidence(
+                    id=stable_id("ev", session.session_id, message.uid),
+                    topic_id=topic_id,
+                    role=message.role,
+                    speaker=message.speaker,
+                    from_owner=message.is_owner_statement,
+                    text=message.text,
+                    source=SourceRef(
+                        session_id=session.session_id,
+                        message_uid=message.uid,
+                        platform=session.platform,
+                        chat_id=session.channel_id,
+                        platform_message_id=message.platform_message_id,
+                        url=message.url,
+                        timestamp=message.timestamp,
+                    ),
+                    content_hash=content_hash(message.text),
+                    ingested_at=now,
+                )
+                if self.store.insert_if_absent(evidence):
+                    new.append(evidence)
+            evidence_all = self.evidence(topic_id)
+            digest = content_hash(json.dumps([[e.id, e.content_hash] for e in evidence_all]))
+            last = max(
+                (e.source.timestamp for e in evidence_all if e.source.timestamp), default=None
+            )
+            name = source_title(session)
+            topic = Topic(
+                id=topic_id,
+                title=name,  # replaced by curation
+                source_title=name,
+                platform=session.platform,
+                chat_id=session.channel_id,
+                chat_name=session.chat_name,
+                source_url=discord_jump_url(session.guild_id, session.channel_id)
+                if session.platform == "discord"
+                else None,
+                session_ids=[session.session_id],
+                started_at=session.started_at,
+                last_message_at=last or session.started_at,
+                created_at=now,
+                updated_at=now,
+                synced_at=now,
+                content_hash=digest,
+            )
+            if (old := self.topic(topic_id)) is not None:
+                # Keep identity, curation and history; refresh what the source says.
+                refreshed = {k: getattr(topic, k) for k in SOURCE_FIELDS}
+                topic = old.model_copy(
+                    update={
+                        **refreshed,
+                        "session_ids": list(dict.fromkeys([*old.session_ids, session.session_id])),
+                        "started_at": min(old.started_at, session.started_at),
+                        "updated_at": now if old.content_hash != digest else old.updated_at,
+                    }
+                )
+            self.store.put(topic)
+        for evidence in new:
+            self.wiki.write_note(
+                f"evidence.{evidence.id}",
+                evidence.speaker or evidence.role,
+                evidence.text,
+                {"id": evidence.id, "kind": "evidence", "topic": topic_id},
+            )
+        self._project(topic)
+        return topic_id
+
+    def apply_curation(
+        self,
+        topic_id: str,
+        curation: Curation,
+        *,
+        by: Literal["hermes", "deterministic"],
+        curated_hash: str | None,
+    ) -> Topic:
+        """Replace the current knowledge; statements no longer current become history."""
+        now = utcnow()
+        with self.store.transaction():
+            topic = self.topic(topic_id)
+            if topic is None:
+                raise KeyError(topic_id)
+            existing = {k.id: k for k in topic.knowledge}
+            current: list[KnowledgeItem] = []
+            for item in curation.knowledge:
+                kid = stable_id("k", topic_id, content_hash(item.statement))
+                prev = existing.get(kid)
+                if prev is not None and prev.is_current:
+                    current.append(
+                        prev.model_copy(
+                            update={
+                                "kind": item.kind,
+                                "source_message_uids": item.sources or prev.source_message_uids,
+                            }
+                        )
+                    )
+                elif all(k.id != kid for k in current):
+                    current.append(
+                        KnowledgeItem(
+                            id=kid,
+                            kind=item.kind,
+                            statement=item.statement,
+                            source_message_uids=item.sources,
+                            valid_from=now,
+                        )
+                    )
+            keep = {k.id for k in current}
+            history = [
+                k if not k.is_current else k.model_copy(update={"valid_to": now})
+                for k in topic.knowledge
+                if k.id not in keep
+            ]
+            changed = (curation.title, curation.summary, [k.id for k in current]) != (
+                topic.title,
+                topic.summary,
+                [k.id for k in topic.current_knowledge],
+            )
+            topic = topic.model_copy(
+                update={
+                    "title": curation.title,
+                    "summary": curation.summary,
+                    "knowledge": current + history,
+                    "curated_by": by,
+                    "curated_hash": curated_hash,
+                    "curated_at": now,
+                    "updated_at": now if changed else topic.updated_at,
+                }
+            )
+            self.store.put(topic)
+        self._project(topic)
+        return topic
+
+    def _project(self, topic: Topic) -> None:
+        body = "\n".join(
+            [
+                topic.source_title,
+                topic.summary,
+                *(f"- {k.statement}" for k in topic.current_knowledge),
+            ]
+        )
+        self.wiki.write_note(
+            f"topic.{topic.id}", topic.title, body, {"id": topic.id, "kind": "topic"}
+        )
+
+    # -- reads -----------------------------------------------------------------
+
+    def topic(self, topic_id: str) -> Topic | None:
+        return self.store.get(Topic, topic_id)
+
+    def topics(self) -> list[Topic]:
+        return sorted(self.store.all(Topic), key=lambda t: t.updated_at, reverse=True)
+
+    def evidence(self, topic_id: str) -> list[Evidence]:
+        found = [e for e in self.store.all(Evidence) if e.topic_id == topic_id]
+        return sorted(found, key=lambda e: (e.source.timestamp is None, e.source.timestamp))
+
+    def artifacts_for(self, topic: Topic) -> list[Artifact]:
+        """Artifacts linked to the topic, or registered from one of its sessions/threads."""
+        return [
+            a
+            for a in self.artifacts.all()
+            if topic.id in a.topic_ids
+            or any(
+                (s.session_id and s.session_id in topic.session_ids)
+                or (s.chat_id and s.chat_id == topic.chat_id)
+                for s in a.sources
+            )
+        ]
+
+    def topics_for(self, artifact: Artifact) -> list[Topic]:
+        return [t for t in self.topics() if artifact in self.artifacts_for(t)]
+
+    def related_topics(self, topic: Topic) -> list[Topic]:
+        """Other topics that share an artifact with this one."""
+        shared = {t.id: t for a in self.artifacts_for(topic) for t in self.topics_for(a)}
+        shared.pop(topic.id, None)
+        return list(shared.values())
+
+    def search(self, query: str, limit: int = 20) -> list[SearchHit]:
+        """Topics and artifacts matching the query; a conversation match surfaces its topic."""
+        hits: list[SearchHit] = []
+        seen: set[str] = set()
+        for name in self.wiki.search(query, top_k=limit * 3):
+            kind, _, record_id = name.partition(".")
+            hit: SearchHit | None = None
+            if kind == "topic" and (topic := self.topic(record_id)):
+                hit = SearchHit(kind="topic", topic=topic)
+            elif kind == "evidence" and (ev := self.store.get(Evidence, record_id)):
+                if topic := self.topic(ev.topic_id):
+                    hit = SearchHit(kind="topic", via="conversation", topic=topic)
+            elif kind == "artifact" and (artifact := self.artifacts.get(record_id)):
+                hit = SearchHit(kind="artifact", artifact=artifact)
+            if hit is None:
+                continue
+            key = f"{hit.kind}:{hit.topic.id if hit.topic else record_id}"
+            if key not in seen:
+                seen.add(key)
+                hits.append(hit)
+        return hits[:limit]
+
+    def recent(self, limit: int = 8) -> list[RecentItem]:
+        items = [RecentItem(at=t.updated_at, topic=t) for t in self.topics()] + [
+            RecentItem(at=a.updated_at, artifact=a) for a in self.artifacts.all()
+        ]
+        return sorted(items, key=lambda i: i.at, reverse=True)[:limit]

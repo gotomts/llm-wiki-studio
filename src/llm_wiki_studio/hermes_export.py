@@ -39,23 +39,28 @@ class ExportedMessage:
 @dataclass(frozen=True)
 class ExportedSession:
     session_id: str
+    source: str
     title: str
     platform: str
     chat_name: str | None
     guild_id: str | None
     channel_id: str | None
+    parent_chat_id: str | None
     started_at: datetime
     owner_name: str | None
     messages: list[ExportedMessage]
 
 
 def discord_jump_url(
-    guild_id: str | None, channel_id: str | None, message_id: str | None
+    guild_id: str | None, channel_id: str | None, message_id: str | None = None
 ) -> str | None:
-    """Return a Discord jump URL only when every identifier is known."""
-    if not (guild_id and channel_id and message_id):
+    """A Discord jump URL to a message, or to the channel/thread without a message id."""
+    if not (guild_id and channel_id) or not all(
+        part.isdigit() for part in (guild_id, channel_id, message_id or "0")
+    ):
         return None
-    return f"https://discord.com/channels/{guild_id}/{channel_id}/{message_id}"
+    suffix = f"/{message_id}" if message_id else ""
+    return f"https://discord.com/channels/{guild_id}/{channel_id}{suffix}"
 
 
 def _timestamp(value: Any) -> datetime:
@@ -106,7 +111,11 @@ def parse_export(path: Path, *, discord_guild_id: str | None = None) -> Exported
             if raw["role"] == "user" and (match := SPEAKER_PREFIX.match(text)):
                 speaker, text = match.group(1), text[match.end() :]
             pmid = raw.get("platform_message_id") or None
-            url = discord_jump_url(guild_id, channel_id, pmid) if platform == "discord" else None
+            url = (
+                discord_jump_url(guild_id, channel_id, pmid)
+                if platform == "discord" and pmid
+                else None
+            )
             messages.append(
                 ExportedMessage(
                     uid=str(raw.get("message_uid") or raw["id"]),
@@ -121,11 +130,13 @@ def parse_export(path: Path, *, discord_guild_id: str | None = None) -> Exported
             )
         return ExportedSession(
             session_id=str(data["id"]),
+            source=str(data.get("source") or platform),
             title=str(data.get("title") or data["id"]),
             platform=platform,
             chat_name=origin.get("chat_name") or data.get("display_name"),
             guild_id=guild_id,
             channel_id=channel_id,
+            parent_chat_id=origin.get("parent_chat_id") or None,
             started_at=_timestamp(data["started_at"]),
             owner_name=owner_name,
             messages=messages,

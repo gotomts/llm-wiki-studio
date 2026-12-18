@@ -1,7 +1,7 @@
 [project]
 name = "llm-wiki-studio"
 version = "0.1.0"
-description = "A visual workspace for living LLM wikis (Experience PoC for Hermes Agent)."
+description = "A durable stock of agent-conversation knowledge and visual HTML artifacts (PoC for Hermes Agent)."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -9,7 +9,6 @@ dependencies = [
     "llmwiki-harness[mcp]==0.6.0",
     "fastapi>=0.115",
     "jinja2>=3.1",
-    "python-multipart>=0.0.9",
     "uvicorn>=0.30",
 ]
 

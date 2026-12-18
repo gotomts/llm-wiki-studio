@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import artifact_tile, topic_entry %}
+{% set section = "home" %}
+{% block title %}Your stock{% endblock %}
+{% block main %}
+<section class="finder">
+  <h1>What are you looking for?</h1>
+  <form action="/search" method="get" role="search" class="finder-form">
+    <label class="visually-hidden" for="q">Search topics and artifacts</label>
+    <input id="q" type="search" name="q" placeholder="A topic, a phrase from the conversation, an artifact title" autofocus>
+    <button type="submit">Search</button>
+  </form>
+</section>
+
+{% if not recent %}
+<section class="empty">
+  <h2>Nothing stored yet</h2>
+  <p>Run <code>llm-wiki-studio sync</code> to bring in the configured Discord threads, or register an HTML file with <code>llm-wiki-studio artifact add</code>.</p>
+</section>
+{% else %}
+<section class="recent" aria-labelledby="recent-h">
+  <h2 id="recent-h">Recently updated</h2>
+  <ol class="timeline">
+    {% for item in recent %}
+    <li>
+      <time datetime="{{ item.at.isoformat() }}">{{ item.at|day }}</time>
+      {% if item.artifact %}<a href="/artifacts/{{ item.artifact.id }}">{{ item.artifact.title }}</a> <span class="kind">artifact, version {{ item.artifact.current_version }}</span>
+      {% else %}<a href="/topics/{{ item.topic.id }}">{{ item.topic.title }}</a> <span class="kind">topic</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+{% if artifacts %}
+<section aria-labelledby="artifacts-h">
+  <div class="section-head"><h2 id="artifacts-h">Artifacts</h2><a href="/artifacts">All artifacts</a></div>
+  <div class="shelf">
+    {% for a in artifacts[:6] %}{{ artifact_tile(a) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section aria-labelledby="topics-h">
+  <div class="section-head"><h2 id="topics-h">Topics</h2><a href="/topics">All topics</a></div>
+  <ul class="topic-list">
+    {% for view in topics[:8] %}{{ topic_entry(view) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
