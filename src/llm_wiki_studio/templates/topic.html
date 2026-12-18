@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% macro sources(fact) -%}
+<span>Sources:
+{% for ref in fact.source_refs %}
+  {% if ref.kind == "hermes-message" %}
+    {% if ref.evidence_id %}<a href="#ev-{{ ref.evidence_id }}">evidence</a>{% endif %}
+    {% if ref.url %}· <a href="{{ ref.url }}" rel="noopener" target="_blank">{{ ref.platform }} message ↗</a>{% endif %}
+  {% else %}
+    · {{ ref.kind }}{% if ref.label %} (“{{ ref.label }}”){% endif %}
+  {% endif %}
+{% endfor %}
+</span>
+{%- endmacro %}
+{% block title %}{{ topic.title }} · LLM Wiki Studio{% endblock %}
+{% block content %}
+<section class="panel" aria-labelledby="topic-h">
+  <p class="muted"><a href="/#topic-map">{{ project }}</a> / topic</p>
+  <h1 id="topic-h">{{ topic.title }}</h1>
+  <p class="muted">{{ topic.platform }}{% if topic.chat_name %} · {{ topic.chat_name }}{% endif %} · started {{ topic.started_at|when }} · Hermes session <span class="mono">{{ topic.id }}</span></p>
+</section>
+
+<section class="panel" id="decision-flow" aria-labelledby="flow-h">
+  <h2 id="flow-h">Decision flow <small>oldest first · superseded → current</small></h2>
+  <ol class="flow-list">
+    {% for chain in chains %}
+    <li class="chain">
+      {% for fact in chain %}
+      {% if not loop.first %}<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16m-6-6 6 6-6 6"/></svg>{% endif %}
+      <article class="card {{ fact.status }}" id="fact-{{ fact.id }}">
+        <span class="badge {{ fact.status }}">{{ fact.status }}</span>
+        <p class="statement">{{ fact.statement }}</p>
+        <div class="meta">
+          <span>{{ fact.authority }}</span>
+          <span>confidence {{ "%.2f"|format(fact.confidence) }}</span>
+          <span>valid {{ fact.valid_from|when }}{% if fact.valid_to %} → {{ fact.valid_to|when }}{% endif %}</span>
+          {{ sources(fact) }}
+        </div>
+        {% if fact.status == "current" %}
+        <details>
+          <summary>Correct this fact</summary>
+          <form method="post" action="/facts/{{ fact.id }}/correct">
+            <label for="st-{{ fact.id }}">Corrected statement</label>
+            <textarea id="st-{{ fact.id }}" name="statement" required maxlength="2000">{{ fact.statement }}</textarea>
+            <label for="re-{{ fact.id }}">Reason</label>
+            <input type="text" id="re-{{ fact.id }}" name="reason" maxlength="500" placeholder="Why is this correction needed?">
+            <button type="submit">Supersede with correction</button>
+          </form>
+        </details>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </li>
+    {% else %}
+    <li class="notice">No durable facts were extracted from this session yet.</li>
+    {% endfor %}
+  </ol>
+</section>
+
+<div class="grid">
+  <section class="panel" id="transitions" aria-labelledby="tr-h">
+    <h2 id="tr-h">State transitions <small>corrections never delete history</small></h2>
+    <svg class="diagram" viewBox="0 0 360 118" role="img" aria-labelledby="tr-title">
+      <title id="tr-title">Fact lifecycle: ingest or correction creates a current fact; a correction moves it to superseded</title>
+      <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#1b2230"/></marker></defs>
+      <g class="state state-current"><rect x="12" y="34" width="130" height="50" rx="12"/>
+        <text class="label" x="77" y="58" text-anchor="middle">current</text>
+        <text class="sub" x="77" y="74" text-anchor="middle">{{ chains|length }} live chains</text></g>
+      <g class="state state-superseded"><rect x="218" y="34" width="130" height="50" rx="12"/>
+        <text class="label" x="283" y="58" text-anchor="middle">superseded</text>
+        <text class="sub" x="283" y="74" text-anchor="middle">{{ transitions|length }} kept in history</text></g>
+      <path class="flow" d="M142 59 H214"/>
+      <text class="sub" x="180" y="50" text-anchor="middle">correction</text>
+      <path class="flow" d="M77 6 V30"/>
+      <text class="sub" x="86" y="16">ingest / replacement</text>
+    </svg>
+    <ul class="plain">
+      {% for t in transitions %}
+      <li>
+        <p><span class="badge superseded">superseded</span> <s>{{ t.before.statement }}</s></p>
+        <p><span class="badge current">current</span> <a href="#fact-{{ t.after.id }}">{{ t.after.statement }}</a></p>
+        <p class="muted">“{{ t.correction.reason }}” · {{ t.correction.corrected_at|when }}</p>
+      </li>
+      {% else %}
+      <li class="muted">No corrections yet. Use “Correct this fact” in the decision flow.</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel" id="timeline" aria-labelledby="tl-h">
+    <h2 id="tl-h">Timeline</h2>
+    <ol class="timeline">
+      {% for e in timeline %}
+      <li class="{{ e.kind }}"><time datetime="{{ e.at.isoformat() }}">{{ e.at|when }} · {{ e.kind }}</time>
+        {% if e.anchor %}<a href="#{{ e.anchor }}">{{ e.label|truncate(140) }}</a>{% else %}{{ e.label }}{% endif %}</li>
+      {% endfor %}
+    </ol>
+  </section>
+</div>
+
+<section class="panel" id="evidence" aria-labelledby="ev-h">
+  <h2 id="ev-h">Source evidence <small>{{ evidence|length }} redacted messages from the Hermes export</small></h2>
+  <ul class="plain evidence">
+    {% for ev in evidence %}
+    {% set ref = ev.source_refs[0] %}
+    <li id="ev-{{ ev.id }}">
+      <span class="badge neutral">{{ ev.role }}</span>
+      <strong>{{ ev.speaker or ("Hermes" if ev.role == "assistant" else "user") }}</strong>
+      <span class="muted">· {{ ev.valid_from|when }}</span>
+      <blockquote>{{ ev.text|truncate(420) }}</blockquote>
+      <span class="muted">
+        {% if ref.url %}<a href="{{ ref.url }}" rel="noopener" target="_blank">Open original {{ ref.platform }} message ↗</a>
+        {% elif ref.platform_message_id %}{{ ref.platform }} message {{ ref.platform_message_id }} (no jump link: guild or channel id not exported)
+        {% else %}Agent reply; no platform message link exported{% endif %}
+        · <span class="mono">{{ ref.session_id }} / {{ ref.message_uid }}</span>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}
