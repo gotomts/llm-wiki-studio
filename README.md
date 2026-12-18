@@ -290,13 +290,21 @@ generated or judged. Every metric is measured from the context text against the 
 | Provenance coverage | Context entries whose `Source:` marker names an existing current revision and existing captured turns of it |
 | Stale exclusion | Superseded statements absent from every entry's current text (history marked "Superseded, not current" does not count) |
 | Conflict detection | Expected open conflicts returned with the recall |
+| Conflict precision | Returned open conflicts that were expected; each question also lists the missed and the unexpected ones |
 | Token budget compliance | Contexts whose measured tokens do not exceed their budget |
+
+The result passes only when every gate holds exactly, as an absolute standard for this fixed
+corpus (an improvement over the disabled run is not enough): enabled retrieval coverage 1.0 and
+disabled 0.0; enabled provenance coverage, stale exclusion, conflict detection and token budget
+compliance 1.0; no unexpected conflict. Each gate is in the JSON `checks` with its run, metric,
+required and measured value; one missed claim or one extra conflict fails it, and the command
+exits 1.
 
 Measured on this corpus: retrieval coverage 0% disabled, 100% enabled (8 of 8 claims);
 provenance coverage 100% enabled (25 of 25 entries, none disabled); stale exclusion 100% in both;
-conflict detection 0% disabled, 100% enabled; token budget compliance 100% in both. The JSON
-result carries the corpus hash, every context with its hash, and a result hash that is identical
-across runs. `/benchmark` shows the same result; these numbers describe this synthetic corpus
+conflict detection 0% disabled, 100% enabled, with 1 conflict expected, 1 returned and none
+unexpected; token budget compliance 100% in both. The JSON result carries the corpus hash, every
+context with its hash, and a result hash that is identical across runs. `/benchmark` shows the same result; these numbers describe this synthetic corpus
 only, not answer quality or other data.
 
 ### Health

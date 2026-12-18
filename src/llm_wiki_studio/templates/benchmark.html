@@ -19,13 +19,13 @@
   <table class="measures">
     <thead><tr><th scope="col">{{ _("Metric") }}</th><th scope="col">{{ _("Disabled") }}</th><th scope="col">{{ _("Enabled") }}</th><th scope="col">{{ _("Change") }}</th></tr></thead>
     <tbody>
-      {% for key, label in (("retrieval_coverage", _("Retrieval coverage")), ("provenance_coverage", _("Provenance coverage")), ("stale_exclusion", _("Stale exclusion")), ("conflict_detection", _("Conflict detection")), ("token_budget_compliance", _("Token budget compliance"))) %}
+      {% for key, label in (("retrieval_coverage", _("Retrieval coverage")), ("provenance_coverage", _("Provenance coverage")), ("stale_exclusion", _("Stale exclusion")), ("conflict_detection", _("Conflict detection")), ("conflict_precision", _("Conflict precision")), ("token_budget_compliance", _("Token budget compliance"))) %}
       <tr><th scope="row">{{ label }}</th><td>{{ pct(result.runs.disabled.metrics[key]) }}</td><td>{{ pct(result.runs.enabled.metrics[key]) }}</td><td>{{ change(result.improvement[key]) }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
   <ul class="plain checks">
-    {% for c in result.checks %}<li>{{ "✓" if c.passed else "✗" }} {{ _(c.name) }}</li>{% endfor %}
+    {% for c in result.checks %}<li>{{ "✓" if c.passed else "✗" }} {{ _(c.name) }} <span class="kind">{{ _("{run}: {metric} must be {required}, measured {actual}", run=_("Enabled") if c.run == "enabled" else _("Disabled"), metric=c.metric, required=c.required, actual=_("n/a") if c.actual is none else c.actual) }}</span></li>{% endfor %}
   </ul>
 </section>
 
@@ -43,7 +43,9 @@
         <dt>{{ _("Must not appear as current") }}</dt><dd>
           {% if q.stale %}<ul class="plain">{% for s in q.stale %}<li>{{ "✗" if s.present else "✓" }} {{ s.claim }}</li>{% endfor %}</ul>{% else %}{{ _("None") }}{% endif %}
         </dd>
-        <dt>{{ _("Open conflicts") }}</dt><dd>{{ q.conflicts_surfaced|join(", ") or _("None") }}{% if q.conflicts_expected %} ({{ _("expected: {keys}", keys=q.conflicts_expected|join(", ")) }}){% endif %}</dd>
+        <dt>{{ _("Open conflicts") }}</dt><dd>{{ q.conflicts_surfaced|join(", ") or _("None") }}{% if q.conflicts_expected %} ({{ _("expected: {keys}", keys=q.conflicts_expected|join(", ")) }}){% endif %}
+          {% if q.conflicts_missed %}<br>✗ {{ _("missed: {keys}", keys=q.conflicts_missed|join(", ")) }}{% endif %}
+          {% if q.conflicts_unexpected %}<br>✗ {{ _("unexpected: {keys}", keys=q.conflicts_unexpected|join(", ")) }}{% endif %}</dd>
         <dt>{{ _("Entries with provenance") }}</dt><dd>{{ _("{n} of {total}", n=q.provenanced, total=q.entries) }}</dd>
       </dl>
       <details>

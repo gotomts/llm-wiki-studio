@@ -3,6 +3,7 @@ assembled context against explicit expected claims, never from generated answers
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -129,3 +130,56 @@ def test_cli_api_and_browser_present_the_same_result(
         page = client.get("/benchmark").text
         assert phrase in page and result.digest() in page
         assert "release freeze window" in page  # corpus queries are shown as stored
+
+
+def corpus_variant(tmp_path: Path, change: Any) -> Path:
+    data = json.loads(benchmark.CORPUS.read_text(encoding="utf-8"))
+    change({q["id"]: q for q in data["questions"]})
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_the_gate_is_absolute_and_machine_readable(result: BenchmarkResult) -> None:
+    gates = {(c.run, c.metric): (c.required, c.actual, c.passed) for c in result.checks}
+    assert gates[("enabled", "retrieval_coverage")] == (1.0, 1.0, True)
+    assert gates[("disabled", "retrieval_coverage")] == (0.0, 0.0, True)
+    assert gates[("enabled", "conflicts_unexpected")] == (0, 0, True)
+    assert result.passed
+
+
+def test_partial_coverage_fails_the_gate(tmp_path: Path) -> None:
+    def add_unrecallable_claim(questions: dict[str, Any]) -> None:
+        questions["q01"]["expect"].append({"claim": "a claim no turn ever stated", "from": "t01"})
+
+    partial = benchmark.run(corpus_variant(tmp_path, add_unrecallable_claim))
+    on = partial.runs["enabled"].metrics
+    assert (on.covered, on.claims) == (8, 9) and on.retrieval_coverage < 1.0
+    assert on.retrieval_coverage > partial.runs["disabled"].metrics.retrieval_coverage
+    failed = [c for c in partial.checks if not c.passed]
+    assert [(c.run, c.metric) for c in failed] == [("enabled", "retrieval_coverage")]
+    assert not partial.passed
+
+
+def test_an_unexpected_conflict_fails_the_gate(tmp_path: Path) -> None:
+    def expect_no_conflict(questions: dict[str, Any]) -> None:
+        questions["q04"]["conflicts"] = []
+
+    extra = benchmark.run(corpus_variant(tmp_path, expect_no_conflict))
+    q04 = next(q for q in extra.runs["enabled"].questions if q.id == "q04")
+    assert q04.conflicts_surfaced == q04.conflicts_unexpected == ["deployment-region"]
+    assert q04.conflicts_missed == []
+    on = extra.runs["enabled"].metrics
+    assert on.conflicts_unexpected == 1 and on.conflict_precision == 0.0
+    assert on.conflict_detection == 1.0  # nothing expected, nothing missed
+    assert [c.metric for c in extra.checks if not c.passed] == ["conflicts_unexpected"]
+    assert not extra.passed
+
+
+def test_missed_and_unexpected_conflicts_are_recorded_per_question() -> None:
+    with benchmark.built() as (studio, captures):
+        question = Question(id="x", query="q", budget=100, conflicts=["deployment-region"])
+        measured = evaluate(studio, captures, question, "", ["other-note", "other-note"])
+    assert measured.conflicts_surfaced == ["other-note"]
+    assert measured.conflicts_missed == ["deployment-region"]
+    assert measured.conflicts_unexpected == ["other-note"]

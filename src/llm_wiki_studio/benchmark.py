@@ -117,7 +117,9 @@ class QuestionResult(BaseModel):
     claims: list[ClaimResult]
     stale: list[StaleResult]
     conflicts_expected: list[str]
-    conflicts_surfaced: list[str]
+    conflicts_surfaced: list[str]  # every open conflict the recall returned
+    conflicts_missed: list[str]  # expected, not returned
+    conflicts_unexpected: list[str]  # returned, not expected
     context_sha256: str
     context: str
 
@@ -126,12 +128,16 @@ class Metrics(BaseModel):
     retrieval_coverage: float
     provenance_coverage: float | None  # None when nothing was recalled
     stale_exclusion: float
-    conflict_detection: float
+    conflict_detection: float  # expected conflicts returned / expected
+    conflict_precision: float | None  # expected conflicts returned / returned; None if none
     token_budget_compliance: float
     claims: int
     covered: int
     entries: int
     provenanced: int
+    conflicts_expected: int
+    conflicts_surfaced: int
+    conflicts_unexpected: int
 
 
 class Run(BaseModel):
@@ -140,8 +146,27 @@ class Run(BaseModel):
 
 
 class Check(BaseModel):
+    """One gate: `actual` must equal `required` exactly."""
+
     name: str
+    run: RunName
+    metric: str
+    required: float
+    actual: float | None
     passed: bool
+
+
+# The intended standard for the fixed corpus, absolute: an improvement over the disabled
+# baseline is not enough.
+GATES: tuple[tuple[str, RunName, str, float], ...] = (
+    ("recall covers every expected claim", "enabled", "retrieval_coverage", 1.0),
+    ("the disabled baseline covers no claim", "disabled", "retrieval_coverage", 0.0),
+    ("every recalled entry has provenance", "enabled", "provenance_coverage", 1.0),
+    ("no superseded statement appears as current", "enabled", "stale_exclusion", 1.0),
+    ("every expected open conflict is surfaced", "enabled", "conflict_detection", 1.0),
+    ("no unexpected conflict is surfaced", "enabled", "conflicts_unexpected", 0),
+    ("every context fits its token budget", "enabled", "token_budget_compliance", 1.0),
+)
 
 
 class BenchmarkResult(BaseModel):
@@ -321,8 +346,10 @@ def evaluate(
             )
             for claim in question.stale
         ],
-        conflicts_expected=question.conflicts,
-        conflicts_surfaced=sorted(set(conflicts) & set(question.conflicts)),
+        conflicts_expected=sorted(set(question.conflicts)),
+        conflicts_surfaced=sorted(set(conflicts)),
+        conflicts_missed=sorted(set(question.conflicts) - set(conflicts)),
+        conflicts_unexpected=sorted(set(conflicts) - set(question.conflicts)),
         context_sha256=hashlib.sha256(context.encode()).hexdigest(),
         context=context,
     )
@@ -337,6 +364,9 @@ def _metrics(questions: list[QuestionResult]) -> Metrics:
     claims = [c for q in questions for c in q.claims]
     stale = [s for q in questions for s in q.stale]
     expected = sum(len(q.conflicts_expected) for q in questions)
+    surfaced = sum(len(q.conflicts_surfaced) for q in questions)
+    unexpected = sum(len(q.conflicts_unexpected) for q in questions)
+    found = surfaced - unexpected
     entries = sum(q.entries for q in questions)
     provenanced = sum(q.provenanced for q in questions)
     covered = sum(c.covered for c in claims)
@@ -344,7 +374,8 @@ def _metrics(questions: list[QuestionResult]) -> Metrics:
         retrieval_coverage=_ratio(covered, len(claims)),
         provenance_coverage=_ratio(provenanced, entries) if entries else None,
         stale_exclusion=_ratio(sum(not s.present for s in stale), len(stale)),
-        conflict_detection=_ratio(sum(len(q.conflicts_surfaced) for q in questions), expected),
+        conflict_detection=_ratio(found, expected),
+        conflict_precision=_ratio(found, surfaced) if surfaced else None,
         token_budget_compliance=_ratio(
             sum(q.tokens_used <= q.budget for q in questions), len(questions)
         ),
@@ -352,6 +383,9 @@ def _metrics(questions: list[QuestionResult]) -> Metrics:
         covered=covered,
         entries=entries,
         provenanced=provenanced,
+        conflicts_expected=expected,
+        conflicts_surfaced=surfaced,
+        conflicts_unexpected=unexpected,
     )
 
 
@@ -395,23 +429,24 @@ def run(corpus_path: Path = CORPUS) -> BenchmarkResult:
         "provenance_coverage",
         "stale_exclusion",
         "conflict_detection",
+        "conflict_precision",
         "token_budget_compliance",
     ):
         a, b = getattr(off, name), getattr(on, name)
         improvement[name] = None if a is None or b is None else round(b - a, 4)
-    checks = [
-        Check(
-            name="recall improves retrieval coverage",
-            passed=on.retrieval_coverage > off.retrieval_coverage,
-        ),
-        Check(
-            name="every recalled entry has provenance",
-            passed=on.entries > 0 and on.provenance_coverage == 1.0,
-        ),
-        Check(name="no superseded statement appears as current", passed=on.stale_exclusion == 1.0),
-        Check(name="open conflicts are surfaced", passed=on.conflict_detection == 1.0),
-        Check(name="every context fits its token budget", passed=on.token_budget_compliance == 1.0),
-    ]
+    checks = []
+    for name, run_name, metric, required in GATES:
+        actual = getattr(runs[run_name].metrics, metric)
+        checks.append(
+            Check(
+                name=name,
+                run=run_name,
+                metric=metric,
+                required=required,
+                actual=actual,
+                passed=actual is not None and actual == required,
+            )
+        )
     result = BenchmarkResult(
         corpus=summary,
         runs=runs,
