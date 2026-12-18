@@ -263,8 +263,9 @@ It also ships the agent memory protocol, so the wiki changes what Hermes answers
   revision stays as history, the new one points at the owner's turn.
 - **Explicit enablement.** `llm-wiki-studio hermes enable --hermes-home <home>` adds exactly the MCP
   server, the skill and its `skills.auto_load` entry to that one Hermes home through `hermes mcp` and
-  `hermes config`; `disable` removes exactly those and `status` reads them back. Disabled, nothing of
-  Studio is loaded and Hermes built-in memory works as before.
+  `hermes config`; `disable` removes exactly those and `status` reads them back. Disabled, new sessions
+  get no Studio tool, skill or protocol and Hermes built-in memory works as before; a gateway already
+  running may keep the Studio MCP child process until it reconciles, restarts or stops.
 
 ## Principles
 

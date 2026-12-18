@@ -49,9 +49,15 @@ left alone. `enable` is all or nothing: if any step fails (adding or probing the
 writing the skill, setting `auto_load`, or the final read-back), it restores exactly what it
 changed, including an older Studio entry it was replacing. `disable` removes exactly these
 three entries (the skill file only, so other files in its folder stay), keeps every other
-server, skill and `auto_load` name, and reads the state back; after it no
-Studio process, tool or protocol is loaded. Studio does not replace Hermes built-in memory in
-either state.
+server, skill and `auto_load` name, and reads the state back. Studio does not replace Hermes
+built-in memory in either state.
+
+After `disable`, the configuration, the tools, the skill and the protocol are off: new
+sessions no longer list the `mcp__llm_wiki_studio__*` tools or load the skill. A gateway that
+was already running may keep the Studio stdio MCP child process it started until its
+housekeeping reconcile, a restart or a stop; restart or stop that gateway to end the process
+at once. Judge a disabled profile by what sessions see, not by processes: no Studio tool is
+listed or called, and a session adds no new record to the Studio data directory.
 
 The skill passes the real session id (`${HERMES_SESSION_ID}`) to `memory_capture`. Curation by
 `LLM_WIKI_STUDIO_CURATOR=hermes` runs as hidden `tool` sessions, which are never captured.
