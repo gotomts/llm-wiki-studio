@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% set section = "recall" %}
+{% block title %}{{ _("Recall diagnostics") }}{% endblock %}
+{% block main %}
+<h1>{{ _("Recall diagnostics") }}</h1>
+<p class="lede">{{ _("See what an agent would recall from the compiled wiki for a query: which strategies found each note, how it ranks, where it comes from, and the exact context block within a token budget. This page never records recall; memory strength changes only when an agent recalls through the API or CLI.") }}</p>
+
+<form class="recall-form" action="/recall" method="get" role="search">
+  <p class="recall-query">
+    <label for="recall-q">{{ _("Search query") }}</label>
+    <input id="recall-q" type="search" name="q" value="{{ form.q }}" required>
+  </p>
+  <fieldset>
+    <legend>{{ _("Strategies") }}</legend>
+    {% for s in strategies %}
+    <label><input type="checkbox" name="strategy" value="{{ s }}"{% if s in form.strategies %} checked{% endif %}> {{ s }}</label>
+    {% endfor %}
+  </fieldset>
+  <p class="recall-numbers">
+    <label>{{ _("Results") }} <input type="number" name="top_k" min="1" max="50" value="{{ form.top_k }}"></label>
+    <label>{{ _("Days back") }} <input type="number" name="days_back" min="1" max="365" value="{{ form.days_back }}"></label>
+    <label>{{ _("Token budget") }} <input type="number" name="budget" min="50" max="16000" value="{{ form.budget }}"></label>
+    <label><input type="checkbox" name="history" value="1"{% if form.history %} checked{% endif %}> {{ _("Include superseded history") }}</label>
+  </p>
+  <button type="submit">{{ _("Recall") }}</button>
+</form>
+
+{% if recall %}
+<section aria-labelledby="recall-h">
+  <h2 id="recall-h">{{ _('Recall for "{query}"', query=recall.query) }}</h2>
+  <dl class="facts">
+    <dt>{{ _("Strategies") }}</dt><dd>{{ recall.strategies|join(", ") }}</dd>
+    <dt>{{ _("Fusion") }}</dt><dd>{{ _("Reciprocal rank fusion") if recall.fusion == "rrf" else _("None (one strategy found results)") }}</dd>
+    <dt>{{ _("Query tokens") }}</dt><dd>{% for t in recall.query_tokens %}<code>{{ t }}</code>{% if not loop.last %} {% endif %}{% endfor %}</dd>
+  </dl>
+</section>
+
+{% if recall.results %}
+<section aria-labelledby="results-h">
+  <h2 id="results-h">{{ _("Fused results") }}</h2>
+  <ol class="recall-results">
+    {% for h in recall.results %}
+    <li>
+      <h3>{% if h.provenance.note %}<a href="/notes/{{ h.provenance.note }}">{{ h.title }}</a>{% else %}{{ h.title }}{% endif %}
+        <span class="kind">{{ _("compiled note") if h.kind == "note" else _("chronicle day") }}{% if h.path in recall.included %} · {{ _("in context") }}{% endif %}</span></h3>
+      <p class="recall-snippet">{{ h.snippet }}</p>
+      <dl class="facts recall-facts">
+        <dt>{{ _("Found by") }}</dt><dd>{{ h.via|join(", ") }}</dd>
+        <dt>{{ _("Score") }}</dt><dd>{{ "%.4f"|format(h.score) }}</dd>
+        <dt>{{ _("Memory strength") }}</dt><dd>{{ "%.4f"|format(h.strength) if h.strength is not none else _("never recalled") }}</dd>
+        <dt>{{ _("Engine path") }}</dt><dd><code>{{ h.path }}</code></dd>
+        <dt>{{ _("Provenance") }}</dt><dd>
+          <ul class="plain">
+            {% for link in h.provenance.links %}<li><a href="{{ link }}">{{ link }}</a></li>{% endfor %}
+            {% for url in h.provenance.urls %}<li><a href="{{ url }}" rel="noreferrer">{{ url }}</a></li>{% endfor %}
+          </ul>
+        </dd>
+        {% if h.history %}
+        <dt>{{ _("Superseded history") }}</dt><dd>
+          <ul class="plain">{% for r in h.history %}<li><span class="kind">{{ r.valid_from|day }} – {{ r.valid_to|day }}</span> {{ r.content }}</li>{% endfor %}</ul>
+        </dd>
+        {% endif %}
+      </dl>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section aria-labelledby="context-h">
+  <h2 id="context-h">{{ _("Context block") }}</h2>
+  <p class="quiet">{{ _("{used} of {budget} tokens, {n} of {total} results. This is the exact text an agent would receive.", used=recall.tokens_used, budget=recall.token_budget, n=recall.included|length, total=recall.results|length) }}</p>
+  {% if recall.context %}<pre class="recall-context">{{ recall.context }}</pre>
+  {% else %}<p>{{ _("No result fits the token budget, so the context is empty.") }}</p>{% endif %}
+</section>
+{% else %}
+<section class="empty">
+  <h2>{{ _("Nothing was recalled") }}</h2>
+  <p>{{ _("No current compiled note or chronicle turn matches this query with these strategies. The context is empty; nothing is made up.") }}</p>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

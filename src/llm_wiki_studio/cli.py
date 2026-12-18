@@ -15,6 +15,7 @@ from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import Settings
 from llm_wiki_studio.lifecycle import MAX_BATCH, CurationLimitError, TurnInput
 from llm_wiki_studio.models import SourceRef, SyncRun
+from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.sync import SyncError
 
@@ -147,7 +148,41 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         "rebuild", help="rebuild the vault from the records, then the link graph from it"
     )
     graph_actions.add_parser("health", help="print nodes, links, dead links and orphans as JSON")
+    for name, text in (
+        ("retrieve", "rank compiled notes and chronicle days for a query, as JSON"),
+        ("recall", "assemble recalled knowledge into a token-budget context block, as JSON"),
+    ):
+        command = sub.add_parser(name, help=text)
+        command.add_argument("query")
+        command.add_argument(
+            "--strategy",
+            action="append",
+            choices=STRATEGIES,
+            help="retrieval strategy (repeatable; default: all)",
+        )
+        command.add_argument("--top-k", type=int, default=5)
+        command.add_argument("--days-back", type=int, default=7, help="temporal window in days")
+        command.add_argument(
+            "--history", action="store_true", help="also return superseded revisions, marked"
+        )
+        if name == "recall":
+            command.add_argument("--budget", type=int, default=1000, help="token budget")
     return parser
+
+
+def _recall(studio: Studio, args: argparse.Namespace) -> None:
+    query = {
+        "query": args.query,
+        "strategies": args.strategy or list(STRATEGIES),
+        "top_k": args.top_k,
+        "days_back": args.days_back,
+        "include_history": args.history,
+    }
+    if args.command == "recall":
+        found = studio.recall.context(ContextQuery(**query, token_budget=args.budget))
+        print(found.model_dump_json())
+    else:
+        print(studio.recall.retrieve(RecallQuery(**query)).model_dump_json())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -178,6 +213,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(studio.graph.rebuild()))
         elif args.command == "graph":
             print(studio.graph.wiki().model_dump_json())
+        elif args.command in ("retrieve", "recall"):
+            _recall(studio, args)
         elif args.command == "artifact":
             for a in studio.stock.artifacts.all():
                 print(f"{a.id}\t{a.current_version}\t{a.title}\t{studio.artifact_url(a.id)}")
