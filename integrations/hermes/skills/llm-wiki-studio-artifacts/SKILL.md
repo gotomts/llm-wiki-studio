@@ -28,7 +28,8 @@ automatically, and not every conversation needs a diagram.
    - it is at most 10 MiB.
 2. Choose a stable key: a short lowercase, hyphenated name for the subject, such as
    `studio-visual-architecture`. When you revise an artifact you made before, reuse its key:
-   Studio keeps every earlier version and makes the new one current.
+   Studio keeps every earlier version and makes the new one current, also when you return to
+   the HTML of an earlier version.
 3. Register the file:
 
    ```sh

@@ -164,12 +164,14 @@ class Stock:
             topic = self.topic(topic_id)
             if topic is None:
                 raise KeyError(topic_id)
-            existing = {k.id: k for k in topic.knowledge}
+            live = {content_hash(k.statement): k for k in topic.current_knowledge}
             current: list[KnowledgeItem] = []
             for item in curation.knowledge:
-                kid = stable_id("k", topic_id, content_hash(item.statement))
-                prev = existing.get(kid)
-                if prev is not None and prev.is_current:
+                digest = content_hash(item.statement)
+                if any(content_hash(k.statement) == digest for k in current):
+                    continue
+                prev = live.get(digest)
+                if prev is not None:
                     current.append(
                         prev.model_copy(
                             update={
@@ -178,16 +180,19 @@ class Stock:
                             }
                         )
                     )
-                elif all(k.id != kid for k in current):
-                    current.append(
-                        KnowledgeItem(
-                            id=kid,
-                            kind=item.kind,
-                            statement=item.statement,
-                            source_message_uids=item.sources,
-                            valid_from=now,
-                        )
+                    continue
+                # A statement that returns after becoming history is a new occurrence;
+                # its earlier entry keeps its own validity interval.
+                occurrence = sum(content_hash(k.statement) == digest for k in topic.knowledge)
+                current.append(
+                    KnowledgeItem(
+                        id=stable_id("k", topic_id, digest, str(occurrence)),
+                        kind=item.kind,
+                        statement=item.statement,
+                        source_message_uids=item.sources,
+                        valid_from=now,
                     )
+                )
             keep = {k.id for k in current}
             history = [
                 k if not k.is_current else k.model_copy(update={"valid_to": now})

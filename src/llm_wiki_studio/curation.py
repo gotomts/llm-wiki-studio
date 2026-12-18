@@ -137,7 +137,9 @@ def parse_curation(text: str, *, known_uids: set[str]) -> Curation:
                 kind=kind if kind in KINDS else "knowledge",
                 statement=statement,
                 sources=[
-                    s for s in (sources if isinstance(sources, list) else []) if s in known_uids
+                    s
+                    for s in (sources if isinstance(sources, list) else [])
+                    if isinstance(s, str) and s in known_uids  # untrusted: may be unhashable
                 ][:MAX_SOURCES],
             )
         )

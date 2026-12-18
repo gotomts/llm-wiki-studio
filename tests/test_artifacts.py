@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput, ArtifactRepository
+from llm_wiki_studio.artifacts import (
+    ArtifactError,
+    ArtifactInput,
+    ArtifactIntegrityError,
+    ArtifactRepository,
+)
 from llm_wiki_studio.models import SourceRef
 from llm_wiki_studio.store import RecordStore
 from llm_wiki_studio.wiki import WikiProjection
@@ -66,9 +71,22 @@ def test_changed_html_creates_next_immutable_version(repo: ArtifactRepository) -
     assert versions[0] == first.version  # the earlier record is untouched
     assert repo.content("atlas-architecture", 1) == V1
     assert repo.content("atlas-architecture", 2) == V2
-    # Replaying any stored revision does not churn versions or move "current".
-    assert repo.register(item(V1)).status == "unchanged"
-    assert repo.get("atlas-architecture").current_version == 2  # type: ignore[union-attr]
+    # Repeating the current HTML is idempotent.
+    assert repo.register(item(V2)).status == "unchanged"
+    assert len(repo.versions("atlas-architecture")) == 2
+
+
+def test_reverting_to_earlier_html_appends_a_new_current_version(
+    repo: ArtifactRepository,
+) -> None:
+    repo.register(item(V1))
+    repo.register(item(V2))
+    reverted = repo.register(item(V1))  # A -> B -> A
+    assert reverted.status == "new-version"
+    assert reverted.artifact.current_version == 3
+    assert [v.version for v in repo.versions("atlas-architecture")] == [1, 2, 3]
+    assert repo.content("atlas-architecture", 3) == V1
+    assert repo.content("atlas-architecture", 2) == V2
 
 
 def test_reregistration_links_additional_topics(repo: ArtifactRepository) -> None:
@@ -117,3 +135,11 @@ def test_unknown_versions_are_absent(repo: ArtifactRepository) -> None:
     assert repo.content("atlas-architecture", 2) is None
     assert repo.content("../etc", 1) is None
     assert repo.get("missing") is None
+
+
+def test_tampered_stored_content_is_refused(repo: ArtifactRepository, tmp_path: Path) -> None:
+    result = repo.register(item())
+    stored = tmp_path / "artifacts" / "atlas-architecture" / result.version.filename
+    stored.write_bytes(V1.replace(b"v1", b"XX"))  # same size, different bytes
+    with pytest.raises(ArtifactIntegrityError):
+        repo.content("atlas-architecture", 1)

@@ -44,6 +44,7 @@ These steps change the Hermes profile, so the profile owner runs them; Studio ne
 
 The skill has one canonical path, `llm-wiki-studio artifact add`, and the repository tests
 run the exact command it documents against the CLI (`tests/test_hermes_skill.py`).
-Registering identical HTML under the same key is idempotent; changed HTML becomes the next
-immutable version and the current one. Claude.ai publication or a Discord attachment
-happens only when the owner explicitly asks for it in addition.
+Registering the current HTML again under the same key changes nothing. Any other HTML, even
+the bytes of an earlier version, becomes the next immutable version and the current one.
+Claude.ai publication or a Discord attachment happens only when the owner explicitly asks
+for it in addition.

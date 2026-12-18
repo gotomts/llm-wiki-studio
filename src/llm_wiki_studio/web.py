@@ -19,7 +19,12 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput, RegisterResult
+from llm_wiki_studio.artifacts import (
+    ArtifactError,
+    ArtifactInput,
+    ArtifactIntegrityError,
+    RegisterResult,
+)
 from llm_wiki_studio.models import (
     Artifact,
     ArtifactSourceType,
@@ -52,6 +57,8 @@ ARTIFACT_CSP = (
 )
 FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox"
 JSON_OVERHEAD = 256 * 1024
+FUNNEL_HEADER = "tailscale-funnel-request"
+FUNNEL_FALSE = {"0", "?0", "false", "no", "off"}
 
 
 class SourceIn(BaseModel):
@@ -131,6 +138,19 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     # Added last so it runs first: refuses DNS-rebinding requests for unknown host names.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(studio.settings.allowed_hosts))
+
+    # Registered last so it runs before everything else. Tailscale Funnel marks proxied
+    # public-Internet requests with this header; Studio is tailnet-only and refuses them.
+    @app.middleware("http")
+    async def refuse_funnel(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        flag = request.headers.get(FUNNEL_HEADER)
+        if flag is not None and flag.strip().lower() not in FUNNEL_FALSE:
+            return JSONResponse(
+                {"detail": "Tailscale Funnel requests are refused"}, status_code=403
+            )
+        return await call_next(request)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
@@ -229,7 +249,10 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     @app.get("/artifacts/{key}/versions/{number}/content")
     def artifact_content(key: str, number: int) -> Response:
-        html = artifacts.content(key, number)
+        try:
+            html = artifacts.content(key, number)
+        except ArtifactIntegrityError as exc:
+            raise HTTPException(500, "The stored HTML failed its integrity check.") from exc
         if html is None:
             raise HTTPException(404, "No stored HTML for this version.")
         return Response(

@@ -21,8 +21,9 @@ runs on the same computer as Hermes, without authentication, listening on loopba
   current decisions and knowledge, earlier statements as history, and links back to Discord. The raw
   messages stay stored for provenance on a secondary page.
 - **Stores HTML artifacts as first-class records.** A visual HTML explanation is registered under a
-  stable key. Identical HTML is idempotent; changed HTML becomes the next immutable version and the
-  current one, and every earlier version stays viewable.
+  stable key. Registering the current HTML again changes nothing. Any other HTML, even the bytes of
+  an earlier version, becomes the next immutable version and the current one, and every earlier
+  version stays viewable.
 - **Finds both.** One search covers topics (including phrases from the source conversation) and
   artifacts. The home page shows recent updates, the artifact shelf and the topics.
 

@@ -174,3 +174,27 @@ def test_topic_and_search_api(client: TestClient) -> None:
     hits = client.get("/api/search", params={"q": "diagram"}).json()
     assert {h["kind"] for h in hits} >= {"artifact"}
     assert client.get("/api/topics/nope").status_code == 404
+
+
+def test_tampered_artifact_content_is_not_served(client: TestClient, studio: Studio) -> None:
+    stored = studio.settings.data_dir / "artifacts" / "atlas-architecture" / "v2.html"
+    stored.write_bytes(V2.replace(b"v2", b"XX"))
+    response = client.get("/artifacts/atlas-architecture/versions/2/content")
+    assert response.status_code == 500
+    assert b"XX" not in response.content
+    assert client.get("/artifacts/atlas-architecture/versions/1/content").content == V1
+
+
+@pytest.mark.parametrize("value", ["?1", "TRUE", "1"])
+def test_tailscale_funnel_requests_are_refused(client: TestClient, value: str) -> None:
+    tailnet = {"host": "studio.example.ts.net"}
+    assert client.get("/", headers=tailnet).status_code == 200  # tailnet access stays
+    funnel = {**tailnet, "tailscale-funnel-request": value}
+    assert client.get("/", headers=funnel).status_code == 403
+    refused = client.post(
+        "/api/artifacts",
+        json={"key": "via-funnel", "title": "t", "html": "<!DOCTYPE html>"},
+        headers={"Tailscale-Funnel-Request": value, "host": "studio.example.ts.net"},
+    )
+    assert refused.status_code == 403
+    assert client.get("/api/artifacts/via-funnel", headers=tailnet).status_code == 404

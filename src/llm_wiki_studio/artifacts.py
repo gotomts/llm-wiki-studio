@@ -30,6 +30,10 @@ class ArtifactError(ValueError):
     """The artifact registration request is unsafe or malformed."""
 
 
+class ArtifactIntegrityError(ArtifactError):
+    """Stored artifact HTML no longer matches the hash recorded for its version."""
+
+
 class ArtifactInput(BaseModel):
     key: str
     title: str = Field(min_length=1, max_length=200)
@@ -93,7 +97,9 @@ class ArtifactRepository:
         with self.store.transaction():
             artifact = self.get(item.key)
             versions = self.versions(item.key)
-            known = next((v for v in versions if v.content_hash == digest), None)
+            # Only a repeat of the current HTML is a no-op; returning to an earlier
+            # revision is a new edit and appends a version (A -> B -> A is v3).
+            known = versions[-1] if artifact and artifact.current_hash == digest else None
             topics = list(
                 dict.fromkeys([*(artifact.topic_ids if artifact else []), *item.topic_ids])
             )
@@ -170,6 +176,12 @@ class ArtifactRepository:
         return self.store.get(ArtifactVersion, f"{key}@{number}")
 
     def content(self, key: str, number: int) -> bytes | None:
+        """The stored HTML of one version; refuses bytes that no longer match its hash."""
         version = self.version(key, number)
         path = self._path(key, version.filename) if version else None
-        return path.read_bytes() if path and path.is_file() else None
+        if version is None or path is None or not path.is_file():
+            return None
+        html = path.read_bytes()
+        if content_hash(html) != version.content_hash:
+            raise ArtifactIntegrityError(f"stored HTML of {key} version {number} was modified")
+        return html
