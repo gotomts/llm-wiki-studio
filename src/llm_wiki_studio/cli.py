@@ -143,7 +143,9 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
     graph = sub.add_parser("graph", help="maintain or inspect the compiled-note link graph")
     graph_actions = graph.add_subparsers(dest="action", required=True)
     graph_actions.add_parser("update", help="re-read vault files changed since the last update")
-    graph_actions.add_parser("rebuild", help="rebuild the link graph from the whole vault")
+    graph_actions.add_parser(
+        "rebuild", help="rebuild the vault from the records, then the link graph from it"
+    )
     graph_actions.add_parser("health", help="print nodes, links, dead links and orphans as JSON")
     return parser
 

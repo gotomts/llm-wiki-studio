@@ -102,14 +102,18 @@ def _draw(
             marks.append(Tier(kind=kind, y=y + LABEL_HEIGHT - 8))
             y += LABEL_HEIGHT
         for box_id, title, box_kind in specs:
+            if box_id in boxes:  # a note is drawn once
+                continue
             label = fit_label(title, LABEL_BUDGET)
             boxes[box_id] = Box(box_id, title, label, box_kind, PAD, y)
             y += ROW
         y += TIER_GAP
-    lines = [Line(s, t, kind, _arc(boxes[s], boxes[t])) for s, t, kind in links]
+    # Derived data may name a note the drawing does not hold: such a line is left out.
+    drawable = [(s, t, kind) for s, t, kind in links if s in boxes and t in boxes]
+    lines = [Line(s, t, kind, _arc(boxes[s], boxes[t])) for s, t, kind in drawable]
     height = y - TIER_GAP - ROW + NODE_HEIGHT + PAD if boxes else 0
     # A cubic arc peaks at 3/4 of its reach; the drawing is only as wide as its widest arc.
-    reach = max((_reach(boxes[s], boxes[t]) for s, t, _ in links), default=0)
+    reach = max((_reach(boxes[s], boxes[t]) for s, t, _ in drawable), default=0)
     width = PAD + NODE_WIDTH + reach * 3 // 4 + 2 * PAD
     return GraphDrawing(list(boxes.values()), lines, marks, width, height)
 
@@ -119,11 +123,14 @@ def draw_wiki(graph: WikiGraph) -> GraphDrawing:
     specs: dict[str, Spec] = {
         n.key: (n.key, n.name, "orphan" if n.orphan else "note") for n in graph.nodes
     }
-    links: list[tuple[str, str, LineKind]] = [(e.source, e.target, "link") for e in graph.edges]
+    links: list[tuple[str, str, LineKind]] = [
+        (e.source, e.target, "link") for e in graph.edges if {e.source, e.target} <= specs.keys()
+    ]
     for dead in graph.dead_links:
-        missing = MISSING + dead.target
-        specs.setdefault(missing, (missing, dead.name, "missing"))
-        links.append((dead.source, missing, "dead"))
+        if dead.source in specs:
+            missing = MISSING + dead.target
+            specs.setdefault(missing, (missing, dead.name, "missing"))
+            links.append((dead.source, missing, "dead"))
     neighbors: dict[str, set[str]] = {key: set() for key in specs}
     for source, target, _ in links:
         neighbors[source].add(target)
@@ -151,6 +158,7 @@ def draw_neighborhood(key: str, name: str, hood: NoteNeighborhood) -> GraphDrawi
     forward: list[Spec] = [
         (link.key, link.name, "note") if link.exists else (MISSING + link.key, link.name, "missing")
         for link in hood.links
+        if link.key != key  # a link to the note itself is a loop on its own box
     ]
     drawn = {spec[0] for spec in forward}
     tiers: list[tuple[TierKind, list[Spec]]] = [
@@ -162,6 +170,7 @@ def draw_neighborhood(key: str, name: str, hood: NoteNeighborhood) -> GraphDrawi
     links: list[tuple[str, str, LineKind]] = [
         (key, spec[0], "dead" if spec[2] == "missing" else "link") for spec in forward
     ]
+    links += [(key, key, "link") for link in hood.links if link.key == key]
     links += [(n.key, key, "derived") for n in hood.backlinks]
     links += [(via, n.key, "derived") for n in hood.two_hop for via in n.via]
     return _draw(tiers, links, True)

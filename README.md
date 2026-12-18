@@ -62,7 +62,7 @@ The CLI behind those targets:
 | `llm-wiki-studio curate [--limit N]` | Compile pending captured turns into notes; prints counts and errors as JSON |
 | `llm-wiki-studio rebuild-vault` | Delete the derived llmwiki vault and rebuild it from the records |
 | `llm-wiki-studio graph update` | Incremental graph update: re-read vault files changed since the last update |
-| `llm-wiki-studio graph rebuild` | Full deterministic rebuild of the link graph from the whole vault |
+| `llm-wiki-studio graph rebuild` | Rebuild the vault from the records, then the link graph from the whole vault |
 | `llm-wiki-studio graph health` | Print compiled notes, links, dead links, orphans and statistics as JSON |
 
 The same registration is available over HTTP: `POST /api/artifacts` with a JSON body
@@ -178,7 +178,11 @@ rebuildable like the vault itself.
 
 - **Explicit links only.** An edge is a `[[wikilink]]` in the current revision of a compiled note,
   resolved by canonical key, so every alias spelling (any case, width or punctuation) reaches the
-  same note. Nothing is inferred from similar wording, and superseded revisions link nothing.
+  same note. Nothing is inferred from similar wording, and superseded revisions link nothing:
+  the engine's resolution is intersected with each note's current links, so a vault written by
+  an older projection cannot show a stale link. A target resolves to the compiled note with its
+  key even when the engine picked a chronicle, topic or artifact file of the same name. A link
+  to the note itself is explicit and resolved, but never an edge, backlink or dead link.
 - **Explicit vs derived.** A note's own links are authoritative. Backlinks and two-hop neighbors
   are derived navigation. Two-hop neighbors follow the engine: the links of a note's links, never
   backlinks of backlinks.
@@ -192,8 +196,8 @@ rebuildable like the vault itself.
   files are re-read, a removed note leaves dead links and no node, and a new note or alias
   resolves earlier dead links. The engine keeps a link to a removed file as a dead edge to its
   path, even after the note returns in another folder (a type correction), so Studio has the
-  engine re-read those sources. `graph rebuild` re-reads the whole vault and yields the same
-  graph.
+  engine re-read those sources. `graph rebuild` first rebuilds the vault from the records (as
+  `rebuild-vault` does), then the engine's graph from the whole vault, and yields the same graph.
 - **Views.** `/graph` draws the whole graph and lists the same notes, links, dead links and
   orphans; each note page draws and lists its links, backlinks and two-hop neighbors. The
   Topic–Artifact map and the topic's current-knowledge map stay separate owner-specific views.

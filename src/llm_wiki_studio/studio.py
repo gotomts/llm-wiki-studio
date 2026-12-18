@@ -20,7 +20,7 @@ class Studio:
         )
         self.syncer = Syncer(settings, self.stock, self.hermes)
         self.lifecycle = Lifecycle(self.stock.store, self.stock.wiki)
-        self.graph = NoteGraph(self.stock.wiki, self.lifecycle)
+        self.graph = NoteGraph(self.stock.wiki, self.lifecycle, self.rebuild_vault)
 
     def sync(self) -> SyncRun:
         return self.syncer.run_once()

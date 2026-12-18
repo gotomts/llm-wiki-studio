@@ -202,3 +202,106 @@ def test_a_full_rebuild_is_deterministic_and_matches_incremental_updates(studio:
     shutil.rmtree(studio.stock.wiki.vault_path / ".llmwiki")  # derived: delete and rebuild
     studio.graph.rebuild()
     assert studio.graph.wiki().model_dump(exclude={"stats"}) == incremental
+
+
+# -- review fixes ------------------------------------------------------------------
+
+# How the pre-#8 projection rendered a corrected note: raw links, also in its history.
+LEGACY_ATLAS = """---
+type: "project"
+name: "Atlas Studio"
+aliases: ["Atlas Studio"]
+id: "atlas-studio"
+kind: "compiled-note"
+updated: "2026-12-02T09:00:00+00:00"
+---
+# Atlas Studio
+
+## For future assistant
+The team stock; it keeps [[artifact versioning]].
+
+## Sources
+- capture legacy
+
+## History
+- Atlas Studio (2026-12-01 to 2026-12-02): The team stock; it keeps [[artifact versioning]] \
+and stores records in [[SQLite]].
+"""
+
+
+def test_a_legacy_vault_never_shows_history_links_and_rebuild_reprojects_it(
+    studio: Studio,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from llm_wiki_studio.web import create_app
+
+    linked(studio)
+    unlinked = item("project", "Atlas Studio", "The team stock; it keeps [[artifact versioning]].")
+    curate(studio, "t2", [unlinked], LATER)
+    legacy = studio.stock.wiki.vault_path / "projects" / "atlas-studio.md"
+    legacy.write_text(LEGACY_ATLAS, encoding="utf-8")  # a vault written before #8
+
+    atlas = studio.graph.note("atlas-studio")
+    assert atlas is not None
+    assert [(link.key, link.exists) for link in atlas.links] == [("artifact-versioning", True)]
+    assert atlas.two_hop == []  # nothing reached through the superseded [[SQLite]] link
+    assert ("atlas-studio", "sqlite") not in edges(studio)
+    before = studio.graph.wiki().model_dump(exclude={"stats"})
+    client = TestClient(create_app(studio))
+    assert client.get("/notes/atlas-studio").status_code == 200
+    assert client.get("/api/notes/atlas-studio/graph").json()["two_hop"] == []
+
+    studio.graph.rebuild()  # starts from the authoritative records
+    assert "[[SQLite]]" not in legacy.read_text(encoding="utf-8")
+    assert "[[artifact-versioning|artifact versioning]]" in legacy.read_text(encoding="utf-8")
+    assert studio.graph.wiki().model_dump(exclude={"stats"}) == before
+
+
+def test_drawings_skip_lines_to_notes_they_do_not_draw() -> None:
+    from llm_wiki_studio.graph import GraphEdge, GraphNode, NoteNeighborhood, WikiGraph
+    from llm_wiki_studio.graph_map import draw_neighborhood, draw_wiki
+
+    stray = GraphNode(key="c", name="C", type="concept", via=["b"])
+    hood = NoteNeighborhood(key="a", links=[], backlinks=[], two_hop=[stray])
+    drawing = draw_neighborhood("a", "A", hood)
+    assert {b.id for b in drawing.boxes} == {"a", "c"} and drawing.lines == []
+    wiki = WikiGraph(
+        nodes=[GraphNode(key="a", name="A", type="concept")],
+        edges=[GraphEdge(source="a", target="gone")],
+        dead_links=[],
+        orphans=["a"],
+        stats={},
+    )
+    assert draw_wiki(wiki).lines == []
+
+
+def test_a_self_link_is_a_link_to_the_note_itself_not_a_dead_link(studio: Studio) -> None:
+    from fastapi.testclient import TestClient
+
+    from llm_wiki_studio.web import create_app
+
+    loop = item("concept", "Recursion", "A definition that refers to [[Recursion]] itself.")
+    curate(studio, "t1", [loop])
+    recursion = studio.graph.note("recursion")
+    assert recursion is not None
+    assert [(link.key, link.exists) for link in recursion.links] == [("recursion", True)]
+    assert recursion.backlinks == []
+    wiki = studio.graph.wiki()
+    assert (wiki.edges, wiki.dead_links, wiki.orphans) == ([], [], ["recursion"])
+    page = TestClient(create_app(studio)).get("/notes/recursion").text
+    explicit = page.split('id="note-links"', 1)[1].split("</section>", 1)[0]
+    assert 'href="/notes/recursion"' in explicit and "未作成" not in explicit
+    assert 'data-from="recursion" data-to="recursion"' in page  # drawn as a loop
+
+
+def test_a_compiled_key_wins_over_a_chronicle_file_with_the_same_name(studio: Studio) -> None:
+    launch = item("project", "Launch log", "The stock launched on [[2026-12-01]] after review.")
+    curate(studio, "t1", [launch])  # writes chronicle/daily/2026-12-01.md
+    assert dead(studio) == {("launch-log", "2026-12-01")}
+    day = item("entity", "2026-12-01", "The day the Atlas team shipped the stock to everyone.")
+    curate(studio, "t2", [day], LATER)
+    assert edges(studio) == {("launch-log", "2026-12-01")}
+    assert dead(studio) == set() and "2026-12-01" not in studio.graph.wiki().orphans
+    studio.graph.rebuild()  # whichever file the engine registers first
+    assert edges(studio) == {("launch-log", "2026-12-01")} and dead(studio) == set()
