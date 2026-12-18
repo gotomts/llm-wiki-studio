@@ -120,7 +120,14 @@ main > section { margin-top: 2.75rem; }
 
 /* Topic detail */
 .summary { font-family: var(--serif); font-size: 1.2rem; line-height: 1.75; color: var(--ink); }
-.topic-layout { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 2.5rem 3.5rem; margin-top: 2.25rem; }
+.topic-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 2rem 3.5rem; margin-top: 2.25rem;
+  grid-template-areas: "knowledge artifacts" "knowledge side";
+  grid-template-rows: auto 1fr;
+}
+.knowledge { grid-area: knowledge; }
+.topic-artifacts { grid-area: artifacts; }
+.topic-side { grid-area: side; border-top: 1px solid var(--rule); padding-top: 1.5rem; }
 .knowledge h3 { margin-top: 1.5rem; color: var(--muted); font-size: 0.98rem; font-weight: 600; }
 .knowledge h3:first-of-type { margin-top: 0; }
 .statements { margin: 0; padding-left: 1.1rem; max-width: var(--measure); }
@@ -167,6 +174,8 @@ details > summary.message-text { cursor: pointer; }
 
 @media (max-width: 52rem) {
   .topic-layout, .artifact-facts { grid-template-columns: 1fr; }
+  /* Narrow screens: the artifacts come first, then what is known, then the source. */
+  .topic-layout { grid-template-areas: "artifacts" "knowledge" "side"; grid-template-rows: auto; }
   .quick-search { margin-left: 0; width: 100%; }
   .quick-search input { flex: 1; width: auto; }
   .artifact-frame { height: 70vh; }

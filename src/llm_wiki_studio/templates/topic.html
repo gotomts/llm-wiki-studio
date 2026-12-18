@@ -31,8 +31,7 @@
     {% endif %}
   </section>
 
-  <aside class="topic-side">
-    <section aria-labelledby="art-h">
+  <section class="topic-artifacts" aria-labelledby="art-h">
       <h2 id="art-h">Visual artifacts</h2>
       {% if artifacts %}
       <div class="shelf shelf-narrow">
@@ -41,11 +40,12 @@
       {% else %}
       <p class="quiet">None yet. When Hermes creates a visual HTML explanation for this thread, it is stored here.</p>
       {% endif %}
-    </section>
+  </section>
 
+  <aside class="topic-side">
     <section aria-labelledby="src-h">
       <h2 id="src-h">Source</h2>
-      <p>{{ topic.platform|capitalize }} thread “{{ topic.source_title }}”{% if topic.source_url %}, <a href="{{ topic.source_url }}" rel="noreferrer">open it in Discord</a>{% endif %}.</p>
+      <p>{{ topic.platform|capitalize }} thread "{{ topic.source_title|truncate(80) }}"{% if topic.source_url %}, <a href="{{ topic.source_url }}" rel="noreferrer">open it in Discord</a>{% endif %}.</p>
       <p class="quiet">Last message {{ topic.last_message_at|when }}. Synchronized {{ topic.synced_at|when }}{% if topic.curated_by == "deterministic" %}; this summary was extracted without Hermes{% endif %}.</p>
       <p><a href="/topics/{{ topic.id }}/sources">Source messages ({{ source_count }})</a></p>
     </section>

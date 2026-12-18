@@ -24,8 +24,8 @@
     {% for item in recent %}
     <li>
       <time datetime="{{ item.at.isoformat() }}">{{ item.at|day }}</time>
-      {% if item.artifact %}<a href="/artifacts/{{ item.artifact.id }}">{{ item.artifact.title }}</a> <span class="kind">artifact, version {{ item.artifact.current_version }}</span>
-      {% else %}<a href="/topics/{{ item.topic.id }}">{{ item.topic.title }}</a> <span class="kind">topic</span>{% endif %}
+      <span>{% if item.artifact %}<a href="/artifacts/{{ item.artifact.id }}">{{ item.artifact.title }}</a> <span class="kind">artifact, version {{ item.artifact.current_version }}</span>
+      {% else %}<a href="/topics/{{ item.topic.id }}">{{ item.topic.title }}</a> <span class="kind">topic</span>{% endif %}</span>
     </li>
     {% endfor %}
   </ol>

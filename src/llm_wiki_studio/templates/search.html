@@ -7,10 +7,10 @@
 <h1>Search</h1>
 <p class="lede">Type a topic, a phrase you remember from the conversation, or an artifact title.</p>
 {% elif not results %}
-<h1>No matches for “{{ query }}”</h1>
+<h1>No matches for "{{ query }}"</h1>
 <p class="lede">Try a word from the thread name, a decision, or an artifact title.</p>
 {% else %}
-<h1>Results for “{{ query }}”</h1>
+<h1>Results for "{{ query }}"</h1>
 <ul class="topic-list results">
   {% for r in results %}
   {% if r.hit.kind == "topic" %}

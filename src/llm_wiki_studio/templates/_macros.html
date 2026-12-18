@@ -16,7 +16,7 @@
   <p class="abstract">{{ t.summary or "The summary appears after the next synchronization." }}</p>
   <p class="entry-meta">
     Last discussed {{ t.last_message_at|day }}.
-    {% if view.artifacts %}{{ view.artifacts|length }} visual artifact{{ "s" if view.artifacts|length != 1 }}: {% for a in view.artifacts %}<a href="/artifacts/{{ a.id }}">{{ a.title }}</a> (version {{ a.current_version }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+    {% if view.artifacts %}{{ view.artifacts|length }} visual artifact{{ "s" if view.artifacts|length != 1 }}: {% for a in view.artifacts %}<a href="/artifacts/{{ a.id }}">{{ a.title }}</a>, version {{ a.current_version }}{% if not loop.last %}; {% endif %}{% endfor %}.{% endif %}
     {% if via == "conversation" %}<span class="via">Matched in the source conversation.</span>{% endif %}
   </p>
 </li>
