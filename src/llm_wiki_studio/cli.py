@@ -1,6 +1,6 @@
 """Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall, health, backup, restore, benchmark, the agent memory MCP server and its Hermes
-enablement."""
+retrieve, recall, health, recover, backup, restore, benchmark, the agent memory MCP server
+and its Hermes enablement."""
 
 from __future__ import annotations
 
@@ -192,6 +192,11 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         "health",
         help="report authority defects and derived drift as JSON (exit 1 unless healthy)",
     )
+    sub.add_parser(
+        "recover",
+        help="delete and rebuild the derived vault, index and graph from the authority, then "
+        "report health as JSON (refused while the authority has defects)",
+    )
     bench = sub.add_parser(
         "benchmark",
         help="compare recall disabled vs enabled on the synthetic corpus, in a throwaway "
@@ -243,6 +248,23 @@ def _benchmark(output: Path | None) -> int:
     return 0 if result.passed else 1
 
 
+def _recover(studio: Studio) -> int:
+    from llm_wiki_studio import health
+
+    before = health.check(studio)
+    if before.authority.status != "ok":
+        print(before.model_dump_json(indent=2))
+        print(
+            "error: the authority has defects; restore it from a backup (restore) first",
+            file=sys.stderr,
+        )
+        return 1
+    studio.recover()
+    after = health.check(studio)
+    print(json.dumps({"before": before.status, "after": after.model_dump(mode="json")}, indent=2))
+    return 0 if after.status == "ok" else 1
+
+
 def _hermes(settings: Settings, args: argparse.Namespace) -> None:
     """Changes only the named Hermes home; never opens or creates the Studio data."""
     integration = HermesIntegration(
@@ -276,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "restore":  # writes only into the named directory
             target = args.into.expanduser().absolute()
             manifest = backup.restore(args.archive, target)
-            Studio(replace(settings, data_dir=target)).rebuild_vault()
+            Studio(replace(settings, data_dir=target)).recover()
             print(manifest.model_dump_json(indent=2))
             return 0
         studio = Studio(settings)
@@ -302,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
             report = health.check(studio)
             print(report.model_dump_json(indent=2))
             return 0 if report.status == "ok" else 1
+        elif args.command == "recover":
+            return _recover(studio)
         elif args.command == "rebuild-vault":
             studio.rebuild_vault()
             print(f"Rebuilt {studio.stock.wiki.vault_path}")
