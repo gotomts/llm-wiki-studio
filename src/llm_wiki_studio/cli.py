@@ -1,5 +1,6 @@
 """Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall, benchmark, the agent memory MCP server and its Hermes enablement."""
+retrieve, recall, backup, restore, benchmark, the agent memory MCP server and its Hermes
+enablement."""
 
 from __future__ import annotations
 
@@ -9,10 +10,12 @@ import json
 import os
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from llm_wiki_studio import backup
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import PREFIX, Settings
 from llm_wiki_studio.hermes import HermesClient, HermesError
@@ -171,6 +174,20 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         )
         if name == "recall":
             command.add_argument("--budget", type=int, default=1000, help="token budget")
+    backup = sub.add_parser(
+        "backup",
+        help="write a deterministic archive of the authoritative records and artifact versions",
+    )
+    backup.add_argument("output", type=Path, help="the archive to write (never overwritten)")
+    restore = sub.add_parser(
+        "restore",
+        help="verify a backup, restore it into a new or empty data directory, then rebuild "
+        "its derived vault, index and graph",
+    )
+    restore.add_argument("archive", type=Path)
+    restore.add_argument(
+        "--into", required=True, type=Path, help="a new or empty data directory; never merged"
+    )
     bench = sub.add_parser(
         "benchmark",
         help="compare recall disabled vs enabled on the synthetic corpus, in a throwaway "
@@ -252,6 +269,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "benchmark":  # never opens the configured data directory
             return _benchmark(args.output)
+        if args.command == "restore":  # writes only into the named directory
+            target = args.into.expanduser().absolute()
+            manifest = backup.restore(args.archive, target)
+            Studio(replace(settings, data_dir=target)).rebuild_vault()
+            print(manifest.model_dump_json(indent=2))
+            return 0
         studio = Studio(settings)
         if args.command == "init":
             studio.stock.wiki.init()
@@ -267,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
             _capture(studio, args)
         elif args.command == "curate":
             print(studio.curate(args.limit).model_dump_json())
+        elif args.command == "backup":
+            print(backup.export(studio.stock, args.output).model_dump_json(indent=2))
         elif args.command == "rebuild-vault":
             studio.rebuild_vault()
             print(f"Rebuilt {studio.stock.wiki.vault_path}")
@@ -299,6 +324,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         SyncError,
         ArtifactError,
+        backup.BackupError,
         CurationLimitError,
         HermesError,
         IntegrationError,

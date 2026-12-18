@@ -77,6 +77,17 @@ class RecordStore:
             ).fetchone()
         return cls.model_validate_json(row[0]) if row else None
 
+    def rows(self) -> list[tuple[str, str, str]]:
+        """Every record as stored: (kind, id, JSON), by kind in store order (backup)."""
+        with self._lock:
+            found = self._conn.execute("SELECT kind, id, data FROM records ORDER BY kind, rowid")
+            return [(kind, record_id, data) for kind, record_id, data in found.fetchall()]
+
+    def put_rows(self, rows: list[tuple[str, str, str]]) -> None:
+        """Insert records exactly as stored (restore into an empty store)."""
+        with self.transaction():
+            self._conn.executemany("INSERT INTO records (kind, id, data) VALUES (?, ?, ?)", rows)
+
     def all[T: Stored](self, cls: type[T]) -> list[T]:
         # ponytail: full-kind scans; add indexed columns once a kind holds many thousands.
         with self._lock:
