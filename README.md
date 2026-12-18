@@ -247,6 +247,26 @@ when the owner asks for a visual HTML explanation, Hermes writes the HTML, regis
 attachment happens only when explicitly requested in addition. Installing the skill is a manual step
 for the Hermes profile owner; Studio never modifies Hermes.
 
+It also ships the agent memory protocol, so the wiki changes what Hermes answers:
+
+- **MCP tools.** `llm-wiki-studio mcp` is an MCP stdio server with `memory_search`, `memory_recall`,
+  `memory_capture`, `memory_curate`, `memory_stats` and `memory_correct`: strict input schemas,
+  structured answers. It needs `LLM_WIKI_STUDIO_DATA_DIR` set explicitly.
+- **Protocol skill.** `llm-wiki-memory` tells Hermes to recall before answering substantive requests and
+  cite the sources, capture only meaningful turns afterwards, and curate in small batches now and then.
+- **No recursion, no duplicates.** Trivial and delegated turns, Hermes `tool` sessions, Studio's own
+  curation sessions and Studio-generated text (recall blocks, curation prompts) are never captured; a
+  turn is keyed by source, session and turn id.
+- **Corrections need the owner.** When the owner contradicts a recalled note, the captured turn opens a
+  conflict and is held from curation. The note changes only when `memory_correct` names that conflict
+  and the exact revision it contradicts, after the owner approved; a stale approval fails. The old
+  revision stays as history, the new one points at the owner's turn.
+- **Explicit enablement.** `llm-wiki-studio hermes enable --hermes-home <home>` adds exactly the MCP
+  server, the skill and its `skills.auto_load` entry to that one Hermes home through `hermes mcp` and
+  `hermes config`; `disable` removes exactly those and `status` reads them back. Disabled, new sessions
+  get no Studio tool, skill or protocol and Hermes built-in memory works as before; a gateway already
+  running may keep the Studio MCP child process until it reconciles, restarts or stops.
+
 ## Principles
 
 - **Discord is flow, Studio is stock.** The browsing surface is topics and artifacts, not transcripts.

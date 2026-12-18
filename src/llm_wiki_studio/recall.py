@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from llm_wiki_studio.curation import clip
 from llm_wiki_studio.graph import _update, compiled_key
-from llm_wiki_studio.lifecycle import CHRONICLE, FOLDERS, Lifecycle, _day, note_key
+from llm_wiki_studio.lifecycle import CHRONICLE, CONTEXT_HEADER, FOLDERS, Lifecycle, _day, note_key
 from llm_wiki_studio.models import Capture, CompiledNote, NoteRevision
 from llm_wiki_studio.wiki import WikiProjection, engine_config
 
@@ -42,7 +42,7 @@ STRATEGIES: tuple[Strategy, ...] = ("keyword", "graph", "temporal")
 SNIPPET_CHARS = 400
 MIN_SNIPPET_CHARS = 20  # a truncated entry keeps at least this much text, else stops
 OVERFETCH = 3  # engine results per wanted one: stock, stale and history hits are dropped
-HEADER = "## Wiki Context\n"
+HEADER = CONTEXT_HEADER
 HISTORY_MARK = "Superseded, not current:"
 
 
@@ -67,6 +67,7 @@ class Provenance(BaseModel):
     """Where a result's text comes from in the records, as ids and Studio links."""
 
     note: str | None = None  # canonical key of the compiled note
+    revision: str | None = None  # id of the note's current revision the text comes from
     captures: list[str] = []
     topics: list[str] = []
     urls: list[str] = []  # source links of those turns
@@ -215,7 +216,7 @@ class _Authority:
             kind="note",
             title=current.name,
             snippet=clip(current.content, SNIPPET_CHARS),
-            provenance=_provenance(note.id, captures),
+            provenance=_provenance(note.id, captures, current.id),
             history=note.history if self.history else [],
             **common,
         )
@@ -249,10 +250,13 @@ class _Authority:
         return bool(capture.note_ids) and not any(capture.id in r.capture_ids for r in current)
 
 
-def _provenance(note: str | None, captures: Iterable[Capture]) -> Provenance:
+def _provenance(
+    note: str | None, captures: Iterable[Capture], revision: str | None = None
+) -> Provenance:
     turns = list(captures)
     return Provenance(
         note=note,
+        revision=revision,
         captures=[c.id for c in turns],
         topics=list(dict.fromkeys(c.topic_id for c in turns if c.topic_id)),
         urls=list(dict.fromkeys(c.source.url for c in turns if c.source.url)),
@@ -271,6 +275,8 @@ def _marker(hit: RecallHit) -> str:
         parts.append("captures " + ", ".join(hit.provenance.captures))
     parts += hit.provenance.urls
     parts.append("via " + ", ".join(hit.via))
+    if hit.provenance.revision:
+        parts.append(f"revision {hit.provenance.revision}")
     return " · ".join(parts)
 
 

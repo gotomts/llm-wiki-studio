@@ -5,8 +5,12 @@ Capture policy (deterministic): a turn is excluded, and nothing is stored, when
 - its user or assistant text is empty, or
 - user and assistant text together, whitespace collapsed, are shorter than
   `MIN_TURN_CHARS` (the engine's default `curate.min_note_chars`).
+- it comes from Studio's own maintenance: a Hermes tool session (Studio's curation runs
+  as one) or a session Studio recorded as its own, or
+- it quotes text Studio generated: a recall context block or a curation prompt, which
+  would otherwise feed recalled knowledge back in as new knowledge.
 A captured turn is identified by (source, session id, turn id), so capturing it again
-is a no-op.
+is a no-op. A turn with an open conflict (see `conflicts.py`) is held from curation.
 
 Curation runs the engine's own `capture_turn` + `curate(llm_generate)` on one pending
 turn at a time in a throwaway vault, so every compiled item is attributable to the turn
@@ -29,13 +33,16 @@ from typing import Any, Literal
 from llmwiki.core.harness import ContextMemoryHarness
 from pydantic import BaseModel, Field
 
-from llm_wiki_studio.curation import clip
+from llm_wiki_studio.curation import INSTRUCTIONS, clip
+from llm_wiki_studio.hermes import TOOL_SOURCES
 from llm_wiki_studio.models import (
     Capture,
     CompiledNote,
+    Conflict,
     NoteRevision,
     NoteType,
     SourceRef,
+    StudioSession,
     Topic,
     content_hash,
     stable_id,
@@ -82,6 +89,14 @@ FENCED = re.compile(r"```(?:json)?\s*([\s\S]*?)```")
 ARRAY = re.compile(r"(\[.*\])", re.S)
 WIKILINK = re.compile(r"(?<!!)\[\[([^\[\]|#]{1,120})(?:[#|][^\[\]]*)?\]\]")
 LINK_OR_PAIR = re.compile(rf"{WIKILINK.pattern}|\[(?=\[)")
+CONTEXT_HEADER = "## Wiki Context\n"  # first line of every assembled recall context
+# Lines only Studio-generated text holds: the recall context and both curation prompts.
+GENERATED_MARKERS = (
+    CONTEXT_HEADER.strip(),
+    PROMPT_PREFIX.splitlines()[0],
+    INSTRUCTIONS.splitlines()[0],
+)
+Exclusion = Literal["non-primary", "empty", "trivial", "self-maintenance", "generated"]
 
 Generate = Callable[[str], str]
 
@@ -101,7 +116,7 @@ class TurnInput(BaseModel):
 class CaptureResult(BaseModel):
     status: Literal["captured", "duplicate", "excluded"]
     id: str | None = None
-    reason: Literal["non-primary", "empty", "trivial"] | None = None
+    reason: Exclusion | None = None
 
 
 class CurationRun(BaseModel):
@@ -249,9 +264,13 @@ def _describe(exc: BaseException) -> str:
     return clip(str(exc) or type(exc).__name__, 300)
 
 
-def exclusion(turn: TurnInput) -> Literal["non-primary", "empty", "trivial"] | None:
+def exclusion(turn: TurnInput) -> Exclusion | None:
     if turn.context != "primary":
         return "non-primary"
+    if turn.source in TOOL_SOURCES:
+        return "self-maintenance"
+    if any(marker in text for marker in GENERATED_MARKERS for text in (turn.user, turn.assistant)):
+        return "generated"
     user, assistant = " ".join(turn.user.split()), " ".join(turn.assistant.split())
     if not user or not assistant:
         return "empty"
@@ -268,6 +287,8 @@ class Lifecycle:
     def capture(self, turn: TurnInput) -> CaptureResult:
         if (reason := exclusion(turn)) is not None:
             return CaptureResult(status="excluded", reason=reason)
+        if self.store.get(StudioSession, turn.session_id) is not None:
+            return CaptureResult(status="excluded", reason="self-maintenance")
         digest = content_hash(f"{turn.user}\n{turn.assistant}")
         turn_id = turn.turn_id or digest
         now = utcnow()
@@ -301,8 +322,9 @@ class Lifecycle:
         if not 1 <= limit <= MAX_BATCH:
             raise CurationLimitError(f"limit must be between 1 and {MAX_BATCH}, not {limit}")
         run = CurationRun()
+        held = self.held()
         pending = sorted(
-            (c for c in self.store.all(Capture) if c.curated_at is None),
+            (c for c in self.store.all(Capture) if c.curated_at is None and c.id not in held),
             key=lambda c: (c.attempted_at is not None, c.attempted_at or _at(c), _order(c)),
         )
         for capture in pending[:limit]:
@@ -348,13 +370,13 @@ class Lifecycle:
                 self.store.put(latest.model_copy(update=update))
 
     def _reconcile(self, capture: Capture, items: list[Extracted]) -> bool:
-        """File the items of one capture; False if another caller curated it meanwhile."""
+        """File the items of one capture; False if curated or held meanwhile."""
         now, at = utcnow(), _at(capture)
         notes: list[CompiledNote] = []
         with self.store.transaction():
             latest = self.store.get(Capture, capture.id)
-            if latest is None or latest.curated_at is not None:
-                return False
+            if latest is None or latest.curated_at is not None or capture.id in self.held():
+                return False  # curated, or flagged as a contradiction, since the run began
             for item in items:
                 revision = NoteRevision(
                     id=stable_id("rev", item.key, capture.id),
@@ -479,6 +501,14 @@ class Lifecycle:
         """Notes compiled from turns that belong to any of these topics."""
         ids = {c.id for c in self.store.all(Capture) if c.topic_id in topic_ids}
         return [n for n in self.notes() if any(ids & set(r.capture_ids) for r in n.revisions)]
+
+    def held(self) -> set[str]:
+        """Captured turns that contradicted a note: only an authorized correction files them.
+
+        A stale conflict keeps its turn held too; claiming it again against the current
+        revision opens a new conflict for the owner to decide.
+        """
+        return {c.capture_id for c in self.store.all(Conflict) if c.status in ("open", "stale")}
 
     def capture_record(self, capture_id: str) -> Capture | None:
         return self.store.get(Capture, capture_id)
