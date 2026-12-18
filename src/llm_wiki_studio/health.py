@@ -3,29 +3,35 @@
 Authority is the record store plus the stored artifact HTML. Its defects (unreadable
 records, references to records that do not exist, artifact files that are missing or no
 longer match their recorded hash) cannot be repaired by a rebuild: they need a verified
-backup. Everything else is derived: the vault projection, the engine's index and link
-graph inside it (`.llmwiki/`), and its memory-strength table. Drift there is repaired by
-`llm-wiki-studio recover`, which rebuilds it from the authority.
+backup. Everything else is derived: the vault projection, the engine's `SCHEMA.md`, index
+state and link graph (`.llmwiki/`), and the memory-strength table in that graph. Drift
+there is repaired by `llm-wiki-studio recover`, which rebuilds it from the authority.
 
-Checking never writes: the vault is compared, file by file, with a fresh projection of
-the records into a temporary directory, and the engine is opened only when the vault
-exists. The report holds counts, statuses and hashes, never record text, names or ids.
+Checking never writes and never constructs the engine, which would create, update or
+repair what it opens. The vault is compared, file by file, with a fresh projection of the
+records into a temporary directory; the index state is read as JSON and the link graph
+through a read-only SQLite connection. Missing, unreadable or unsupported engine state is
+reported as drift. The report holds counts, statuses and hashes, never record text,
+names or ids.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+import sqlite3
 import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Literal
 
-from llmwiki.core.harness import ContextMemoryHarness
 from pydantic import BaseModel, ValidationError
 
 from llm_wiki_studio.artifacts import ArtifactIntegrityError
-from llm_wiki_studio.backup import KINDS, BackupError, snapshot
-from llm_wiki_studio.lifecycle import held_captures, note_key
+from llm_wiki_studio.backup import BackupError, snapshot
+from llm_wiki_studio.graph import compiled_key
+from llm_wiki_studio.integrity import Records, reference_defects
+from llm_wiki_studio.lifecycle import CHRONICLE, FOLDERS, held_captures, note_key
 from llm_wiki_studio.memory import (
     CaptureStats,
     ConflictStats,
@@ -34,24 +40,23 @@ from llm_wiki_studio.memory import (
     capture_stats,
     note_stats,
 )
-from llm_wiki_studio.models import (
-    Artifact,
-    ArtifactVersion,
-    Capture,
-    CompiledNote,
-    Conflict,
-    Stored,
-)
+from llm_wiki_studio.models import Artifact, ArtifactVersion, Capture, CompiledNote, Conflict
 from llm_wiki_studio.studio import Studio
-from llm_wiki_studio.wiki import engine_config
 
-ENGINE_FILES = ("SCHEMA.md",)  # written by the engine itself, besides `.llmwiki/`
-INDEX_STATE = ".llmwiki/index_state.json"  # llmwiki-harness 0.6 keeps its index state here
+# The on-disk layout of llmwiki-harness 0.6, inspected without the engine.
+SCHEMA_FILE = "SCHEMA.md"
+INDEX_STATE = ".llmwiki/index_state.json"
+GRAPH_DB = ".llmwiki/graph.db"
+INDEXED_DIRS = (CHRONICLE, *FOLDERS.values())  # the engine's index covers these folders
 RESTORE = (
     "Restore the authority from a verified backup into a new data directory "
     "(llm-wiki-studio restore); a rebuild cannot repair it."
 )
-RECOVER = "Rebuild the derived vault, index and graph from the authority (llm-wiki-studio recover)."
+RECOVER = (
+    "Rebuild the derived vault, index and graph from the authority "
+    "(llm-wiki-studio recover); memory strength is reset."
+)
+Derived = Literal["ok", "missing", "pending", "unknown"]
 
 
 class AuthorityHealth(BaseModel):
@@ -74,11 +79,13 @@ class VaultHealth(BaseModel):
 
 
 class IndexHealth(BaseModel):
-    status: Literal["ok", "missing", "pending"]  # "pending": refreshed on the next recall
+    # "pending": present but behind the vault, refreshed on the next recall;
+    # "missing" and "unknown" (unreadable or unsupported) are drift.
+    status: Derived
 
 
 class GraphHealth(BaseModel):
-    status: Literal["ok", "missing", "drift", "unknown"]
+    status: Literal["ok", "missing", "pending", "drift", "unknown"]
     notes: int
     links: int
     expected_links: int  # current explicit links between existing notes, per the records
@@ -102,76 +109,23 @@ class Health(BaseModel):
     actions: list[str]
 
 
-class _Records:
-    """The readable records, by kind, and the count of unreadable ones."""
-
-    def __init__(self, studio: Studio) -> None:
-        self.by_kind: dict[str, list[Stored]] = {}
-        self.unreadable = 0
-        for kind, _, data in studio.stock.store.rows():
-            cls = KINDS.get(kind)
-            try:
-                if cls is None:
-                    raise ValueError(kind)
-                self.by_kind.setdefault(kind, []).append(cls.model_validate_json(data))
-            except (ValueError, ValidationError):
-                self.unreadable += 1
-
-    def of[T: Stored](self, cls: type[T]) -> list[T]:
-        return [r for r in self.by_kind.get(cls.kind, []) if isinstance(r, cls)]
-
-
-def _defects(studio: Studio, records: _Records) -> Counter[str]:
-    found: Counter[str] = Counter()
-    found["record-unreadable"] = records.unreadable
-    captures = {c.id: c for c in records.of(Capture)}
-    notes = {n.id: n for n in records.of(CompiledNote)}
-    for note in notes.values():
-        if sum(r.valid_to is None for r in note.revisions) != 1:
-            found["note-timeline"] += 1
-        if any(cid not in captures for r in note.revisions for cid in r.capture_ids):
-            found["note-capture-missing"] += 1
-    found["capture-note-missing"] = sum(
-        any(k not in notes for k in c.note_ids) for c in captures.values()
-    )
-    for conflict in records.of(Conflict):
-        target = notes.get(conflict.note_id)
-        revisions = {r.id for r in target.revisions} if target else set()
-        if (
-            conflict.capture_id not in captures
-            or conflict.revision_id not in revisions
-            or (conflict.applied_revision_id and conflict.applied_revision_id not in revisions)
-        ):
-            found["conflict-reference-missing"] += 1
-    versions = records.of(ArtifactVersion)
-    for artifact in records.of(Artifact):
-        own = {v.version: v for v in versions if v.artifact_id == artifact.id}
-        latest = own.get(artifact.current_version)
-        if sorted(own) != list(range(1, artifact.current_version + 1)) or (
-            latest is None or latest.content_hash != artifact.current_hash
-        ):
-            found["artifact-version-missing"] += 1
-    for version in versions:
+def _authority(studio: Studio) -> tuple[AuthorityHealth, Records]:
+    rows = studio.stock.store.rows()
+    records = Records(rows)
+    defects = reference_defects(records)
+    for version in records.of(ArtifactVersion):
         try:
-            html = studio.stock.artifacts.content(version.artifact_id, version.version)
+            if studio.stock.artifacts.read(version) is None:
+                defects["artifact-file-missing"] += 1
         except ArtifactIntegrityError:
-            found["artifact-file-modified"] += 1
-            continue
-        if html is None:
-            found["artifact-file-missing"] += 1
-    return +found  # drops zero counts
-
-
-def _authority(studio: Studio) -> tuple[AuthorityHealth, _Records]:
-    records = _Records(studio)
-    defects = _defects(studio, records)
-    conflicts = Counter(c.status for c in records.of(Conflict))
+            defects["artifact-file-modified"] += 1
     sha256 = None
     if not defects:
         try:
-            sha256 = snapshot(studio.stock).sha256
+            sha256 = snapshot(studio.stock, rows).sha256
         except BackupError:
             defects["record-unreadable"] += 1
+    conflicts = Counter(c.status for c in records.of(Conflict))
     health = AuthorityHealth(
         status="defect" if defects else "ok",
         records={kind: len(found) for kind, found in sorted(records.by_kind.items())},
@@ -190,30 +144,33 @@ def _authority(studio: Studio) -> tuple[AuthorityHealth, _Records]:
     return health, records
 
 
+def authority(studio: Studio) -> AuthorityHealth:
+    """Only the authority: what `recover` checks before it rebuilds anything."""
+    return _authority(studio)[0]
+
+
 def _files(root: Path) -> dict[str, str]:
     """{relative path: SHA-256} of the projection files under `root`."""
     found = {}
     for path in root.rglob("*"):
         rel = path.relative_to(root)
-        if (
-            path.is_file()
-            and not rel.parts[0].startswith(".")
-            and rel.as_posix() not in ENGINE_FILES
-        ):
+        if path.is_file() and not rel.parts[0].startswith(".") and rel.as_posix() != SCHEMA_FILE:
             found[rel.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     return found
 
 
-def _vault(studio: Studio) -> VaultHealth:
+def _vault(studio: Studio) -> tuple[VaultHealth, dict[str, str]]:
+    """The vault against a fresh projection; also the projected files, by hash."""
     root = studio.stock.wiki.vault_path
     with tempfile.TemporaryDirectory(prefix="llm-wiki-studio-health-") as tmp:
         try:
             studio.project_into(Path(tmp))
         except (ValueError, ValidationError):  # unreadable records cannot be projected
-            return VaultHealth(status="unknown", expected=0, missing=0, unexpected=0, changed=0)
+            unknown = VaultHealth(status="unknown", expected=0, missing=0, unexpected=0, changed=0)
+            return unknown, {}
         expected = _files(Path(tmp))
     actual = _files(root) if root.is_dir() else {}
-    missing = len(expected.keys() - actual.keys())
+    missing = len(expected.keys() - actual.keys()) + (not (root / SCHEMA_FILE).is_file())
     unexpected = len(actual.keys() - expected.keys())
     changed = sum(1 for p in expected.keys() & actual.keys() if expected[p] != actual[p])
     status: Literal["ok", "missing", "drift", "unknown"] = "ok"
@@ -221,83 +178,109 @@ def _vault(studio: Studio) -> VaultHealth:
         status = "missing"
     elif missing or unexpected or changed:
         status = "drift"
-    return VaultHealth(
+    health = VaultHealth(
         status=status,
-        expected=len(expected),
+        expected=len(expected) + 1,  # the projection plus the engine's SCHEMA.md
         missing=missing,
         unexpected=unexpected,
         changed=changed,
     )
+    return health, actual
+
+
+def _mtimes(root: Path, dirs: tuple[str, ...] | None = None) -> dict[str, float]:
+    """{relative path: mtime} of the vault's Markdown files, as the engine scans them."""
+    found = {}
+    for path in root.rglob("*.md"):
+        rel = path.relative_to(root)
+        if any(part.startswith(".") for part in rel.parts) or rel.as_posix() == SCHEMA_FILE:
+            continue
+        if dirs is None or any(rel.as_posix().startswith(f"{d}/") for d in dirs):
+            found[rel.as_posix()] = path.stat().st_mtime
+    return found
 
 
 def _index(root: Path) -> IndexHealth:
     state = root / INDEX_STATE
     if not state.is_file():
         return IndexHealth(status="missing")
-    built = state.stat().st_mtime
-    files = (root / name for name in _files(root))
-    return IndexHealth(status="pending" if any(p.stat().st_mtime > built for p in files) else "ok")
-
-
-def _graph(studio: Studio, notes: list[CompiledNote], present: bool) -> GraphHealth:
-    keys = {n.id for n in notes}
-    expected = {
-        (n.id, k) for n in notes for name in n.current.links if (k := note_key(name)) in keys
-    } - {(k, k) for k in keys}
-    if not present:
-        return GraphHealth(
-            status="missing",
-            notes=0,
-            links=0,
-            expected_links=len(expected),
-            dead_links=0,
-            orphans=0,
-        )
     try:
-        graph = studio.graph.wiki()
-    except ValidationError:  # an unreadable note record
-        return GraphHealth(
-            status="unknown",
-            notes=0,
-            links=0,
-            expected_links=len(expected),
-            dead_links=0,
-            orphans=0,
+        indexed = json.loads(state.read_text(encoding="utf-8"))
+        if not isinstance(indexed, dict):
+            raise ValueError("index state is not an object")
+        behind = any(
+            mtime > float(indexed.get(rel, 0)) for rel, mtime in _mtimes(root, INDEXED_DIRS).items()
         )
-    edges = {(e.source, e.target) for e in graph.edges}
-    drift = edges != expected or {n.key for n in graph.nodes} != keys
-    return GraphHealth(
-        status="drift" if drift else "ok",
-        notes=len(graph.nodes),
-        links=len(edges),
-        expected_links=len(expected),
-        dead_links=len(graph.dead_links),
-        orphans=len(graph.orphans),
-    )
+    except (ValueError, TypeError, OSError, UnicodeDecodeError):
+        return IndexHealth(status="unknown")
+    return IndexHealth(status="pending" if behind else "ok")
 
 
-def _recall(root: Path) -> RecallStats:
-    with ContextMemoryHarness(config=engine_config(root)) as harness:
-        counts = harness.graph.recall_counts()
-    return RecallStats(
+def _read_graph(root: Path) -> tuple[dict[str, float], list[tuple[str, str]], dict[str, int]]:
+    """Tracked files, resolved edges and recall counts, read without writing anything."""
+    uri = f"{(root / GRAPH_DB).as_uri()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        files = {str(p): float(m) for p, m in conn.execute("SELECT path, mtime FROM files")}
+        edges = [
+            (str(s), str(t))
+            for s, t in conn.execute("SELECT source, target FROM edges WHERE resolved = 1")
+        ]
+        counts = {
+            str(p): int(n) for p, n in conn.execute("SELECT path, recall_count FROM note_meta")
+        }
+    finally:
+        conn.close()
+    return files, edges, counts
+
+
+def _graph(root: Path, notes: list[CompiledNote]) -> tuple[GraphHealth, RecallStats | None]:
+    keys = {n.id for n in notes}
+    links = {n.id: {note_key(name) for name in n.current.links} - {n.id} for n in notes}
+    expected = {(s, t) for s, targets in links.items() for t in targets if t in keys}
+    common = {
+        "expected_links": len(expected),
+        "dead_links": sum(len(targets - keys) for targets in links.values()),
+        "orphans": len(keys - {t for _, t in expected}),
+    }
+    if not (root / GRAPH_DB).is_file():
+        return GraphHealth(status="missing", notes=0, links=0, **common), None
+    try:
+        files, edges, counts = _read_graph(root)
+    except sqlite3.Error:  # not a database, or not the engine's schema
+        return GraphHealth(status="unknown", notes=0, links=0, **common), None
+    recall = RecallStats(
         recalled_notes=sum(1 for n in counts.values() if n), total_recalls=sum(counts.values())
     )
+    nodes = {k for path in files if (k := compiled_key(path))}
+    resolved = {
+        (s, compiled_key(t) or note_key(Path(t).stem))
+        for source, t in edges
+        if (s := compiled_key(source))
+    }
+    found = len(expected & resolved)
+    vault = _mtimes(root)
+    if vault.keys() != files.keys() or any(m > files[p] for p, m in vault.items()):
+        status: Literal["ok", "pending", "drift"] = "pending"  # read on the next graph use
+    else:
+        status = "ok" if nodes == keys and expected <= resolved else "drift"
+    return GraphHealth(status=status, notes=len(nodes), links=found, **common), recall
 
 
 def check(studio: Studio) -> Health:
     authority, records = _authority(studio)
     ok = authority.status == "ok"
     root = studio.stock.wiki.vault_path
-    present = root.is_dir()
-    vault = _vault(studio)
-    graph = _graph(studio, records.of(CompiledNote), present)
-    drift = vault.status != "ok" or graph.status != "ok"
+    vault, _ = _vault(studio)
+    graph, recall = _graph(root, records.of(CompiledNote))
+    index = _index(root)
+    drift = (
+        vault.status != "ok"
+        or graph.status in ("missing", "drift", "unknown")
+        or index.status in ("missing", "unknown")
+    )
     derived = DerivedHealth(
-        status="drift" if drift else "ok",
-        vault=vault,
-        index=_index(root) if present else IndexHealth(status="missing"),
-        graph=graph,
-        recall=_recall(root) if present else None,
+        status="drift" if drift else "ok", vault=vault, index=index, graph=graph, recall=recall
     )
     actions = [RECOVER] if ok and drift else [] if ok else [RESTORE]
     return Health(

@@ -36,14 +36,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from llm_wiki_studio.artifacts import ArtifactIntegrityError
-from llm_wiki_studio.models import ArtifactVersion, Stored, content_hash
+from llm_wiki_studio.integrity import KINDS, Records, Rows, reference_defects
+from llm_wiki_studio.models import ArtifactVersion, content_hash
 from llm_wiki_studio.stock import Stock
 from llm_wiki_studio.store import RecordStore
 
 FORMAT: Literal["llm-wiki-studio-backup"] = "llm-wiki-studio-backup"
 VERSION: Literal[1] = 1
 MANIFEST = "manifest.json"
-KINDS: dict[str, type[Stored]] = {cls.kind: cls for cls in Stored.__subclasses__()}
 RECORDS = re.compile(r"^records/([a-z-]{1,40})\.jsonl$")
 ARTIFACT = re.compile(r"^artifacts/[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?/v[1-9][0-9]{0,8}\.html$")
 # ponytail: the archive is read into memory whole; stream members if stocks outgrow RAM.
@@ -107,16 +107,18 @@ def _manifest(contents: _Contents) -> Manifest:
     return manifest
 
 
-def _contents(stock: Stock) -> _Contents:
-    lines: dict[str, list[str]] = {}
-    for kind, _, data in stock.store.rows():
-        lines.setdefault(kind, []).append(data)
-    if unknown := sorted(set(lines) - set(KINDS)):
-        raise BackupError(f"the record store holds unknown record kinds: {unknown}")
+def _contents(stock: Stock, rows: Rows | None = None) -> _Contents:
+    """The authority as of one rows snapshot: the artifact files read are exactly those
+    its version records name (each written before its record was committed)."""
+    rows = stock.store.rows() if rows is None else rows
+    records = Records(rows)
+    if defects := reference_defects(records):
+        found = ", ".join(f"{code}: {n}" for code, n in sorted(defects.items()))
+        raise BackupError(f"the authority has defects ({found}); see llm-wiki-studio health")
     files: dict[str, bytes] = {}
-    for version in stock.store.all(ArtifactVersion):
+    for version in records.of(ArtifactVersion):
         try:
-            html = stock.artifacts.content(version.artifact_id, version.version)
+            html = stock.artifacts.read(version)
         except ArtifactIntegrityError as exc:
             raise BackupError(f"{exc}; nothing was written") from exc
         if html is None:
@@ -124,15 +126,18 @@ def _contents(stock: Stock) -> _Contents:
                 f"stored HTML of {version.artifact_id} version {version.version} is missing"
             )
         files[f"artifacts/{version.artifact_id}/{version.filename}"] = html
-    records = {
-        kind: "".join(f"{line}\n" for line in found).encode() for kind, found in lines.items()
+    lines: dict[str, list[str]] = {}
+    for kind, _, data in rows:
+        lines.setdefault(kind, []).append(data)
+    records_jsonl = {
+        k: "".join(f"{line}\n" for line in found).encode() for k, found in lines.items()
     }
-    return _Contents(records, files)
+    return _Contents(records_jsonl, files)
 
 
-def snapshot(stock: Stock) -> Manifest:
-    """The manifest a backup of the current authority would carry."""
-    return _manifest(_contents(stock))
+def snapshot(stock: Stock, rows: Rows | None = None) -> Manifest:
+    """The manifest a backup of the authority (as of `rows`, else now) would carry."""
+    return _manifest(_contents(stock, rows))
 
 
 def export(stock: Stock, dest: Path) -> Manifest:
@@ -219,6 +224,8 @@ def _rows(contents: _Contents) -> list[tuple[str, str, str]]:
         for r in records:
             if isinstance(r, ArtifactVersion):
                 expected[f"artifacts/{r.artifact_id}/{r.filename}"] = r.content_hash
+    if defects := reference_defects(Records(rows)):
+        raise BackupError(f"the archived authority has defects: {sorted(defects)}")
     if set(expected) != set(contents.files) or any(
         content_hash(contents.files[path]) != digest for path, digest in expected.items()
     ):

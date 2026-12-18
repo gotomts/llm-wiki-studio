@@ -226,3 +226,28 @@ def test_a_backup_of_tampered_artifact_html_is_refused(populated: Studio, tmp_pa
     with pytest.raises(BackupError, match="was modified"):
         export(populated.stock, tmp_path / "backup.tar")
     assert list(tmp_path.glob("*backup.tar*")) == []
+
+
+def test_an_artifact_published_after_the_row_snapshot_cannot_break_the_archive(
+    populated: Studio, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interleaving: a new version is published right after the backup read the rows."""
+    store = populated.stock.store
+    read_rows = store.rows
+
+    def rows_then_publish() -> list[tuple[str, str, str]]:
+        found = read_rows()
+        monkeypatch.setattr(store, "rows", read_rows)  # publish once
+        populated.stock.artifacts.register(
+            ArtifactInput(
+                key="harbor-ledger-map", title="Harbor Ledger map", html=HTML.format(3).encode()
+            )
+        )
+        return found
+
+    monkeypatch.setattr(store, "rows", rows_then_publish)
+    manifest = export(populated.stock, tmp_path / "backup.tar")
+    assert manifest.records["artifact-version"].count == 2
+    assert [f.path for f in manifest.artifacts][-1] == "artifacts/harbor-ledger-map/v2.html"
+    assert restore(tmp_path / "backup.tar", tmp_path / "restored") == manifest
+    assert len(populated.stock.artifacts.versions("harbor-ledger-map")) == 3  # live: published

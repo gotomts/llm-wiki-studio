@@ -22,7 +22,18 @@ PRIVATE = ("Kelp Store", "Harbor Ledger", "north-1", "chat.example", "harbor-led
 @pytest.fixture
 def populated(studio: Studio) -> Studio:
     populate(studio)
+    studio.recover()  # every derived file built: vault, index state and link graph
     return studio
+
+
+def derived_files(studio: Studio) -> dict[str, tuple[int, bytes]]:
+    """Every file under the vault with its modification time and bytes."""
+    root = vault(studio)
+    return {
+        p.relative_to(root).as_posix(): (p.stat().st_mtime_ns, p.read_bytes())
+        for p in root.rglob("*")
+        if p.is_file()
+    }
 
 
 def vault(studio: Studio) -> Path:
@@ -41,6 +52,7 @@ def test_a_consistent_stock_is_healthy_and_reports_only_aggregates(populated: St
     assert derived.status == "ok" and derived.vault.status == "ok"
     assert derived.vault.expected > 0 and derived.vault.missing == derived.vault.changed == 0
     assert derived.graph.status == "ok" and derived.graph.links == derived.graph.expected_links > 0
+    assert derived.index.status == "ok"
     assert derived.cache == "disabled"
     text = report.model_dump_json()
     assert not [p for p in PRIVATE if p in text]
@@ -65,7 +77,7 @@ def test_edited_removed_and_stray_vault_files_are_counted(populated: Studio) -> 
     vault_health = report.derived.vault
     assert (vault_health.changed, vault_health.missing, vault_health.unexpected) == (1, 1, 1)
     assert vault_health.status == "drift" and report.status == "drift"
-    assert report.derived.graph.status == "drift"  # the edges follow the vault, not the records
+    assert report.derived.graph.status == "pending"  # the engine has not read the edits
 
 
 def test_authority_defects_are_reported_apart_from_drift(populated: Studio) -> None:
@@ -108,3 +120,72 @@ def test_cli_api_and_browser_show_health(
     assert json.loads(capsys.readouterr().out)["status"] == "drift"
     client.cookies.set(LOCALE_COOKIE, "en")
     assert "llm-wiki-studio recover" in client.get("/health").text
+
+
+def test_checking_health_never_writes_derived_state(populated: Studio) -> None:
+    before = derived_files(populated)
+    assert check(populated).status == "ok"
+    TestClient(create_app(populated)).get("/api/health")
+    assert derived_files(populated) == before  # no file created, changed or touched
+
+
+@pytest.mark.parametrize(
+    ("removed", "part", "status"),
+    [
+        (".llmwiki/graph.db", "graph", "missing"),
+        (".llmwiki/index_state.json", "index", "missing"),
+        (".llmwiki", "graph", "missing"),
+        ("SCHEMA.md", "vault", "drift"),
+    ],
+)
+def test_removed_engine_state_stays_removed_and_is_drift(
+    populated: Studio, removed: str, part: str, status: str
+) -> None:
+    target = vault(populated) / removed
+    shutil.rmtree(target) if target.is_dir() else target.unlink()
+    report = check(populated)
+    assert getattr(report.derived, part).status == status
+    assert report.status == "drift" and any("recover" in a for a in report.actions)
+    assert not target.exists()
+
+
+def test_corrupt_engine_state_is_reported_never_raised(populated: Studio) -> None:
+    (vault(populated) / ".llmwiki" / "graph.db").write_bytes(b"not a database" * 64)
+    (vault(populated) / ".llmwiki" / "index_state.json").write_text("{broken", encoding="utf-8")
+    report = check(populated)
+    assert report.derived.graph.status == "unknown" and report.derived.index.status == "unknown"
+    assert report.derived.recall is None and report.status == "drift"
+    response = TestClient(create_app(populated)).get("/api/health")
+    assert response.status_code == 200 and response.json()["status"] == "drift"
+
+
+def test_dangling_references_between_records_are_defects(populated: Studio) -> None:
+    from llm_wiki_studio.models import ArtifactVersion, Evidence, SourceRef, utcnow
+
+    store = populated.stock.store
+    version = populated.stock.artifacts.version("harbor-ledger-map", 1)
+    assert version is not None
+    store.put(version.model_copy(update={"id": "gone@1", "artifact_id": "gone"}))
+    store.put(
+        Evidence(
+            id="ev_orphan",
+            topic_id="discord-1",
+            role="user",
+            speaker=None,
+            text="synthetic",
+            source=SourceRef(),
+            content_hash="0" * 64,
+            ingested_at=utcnow(),
+        )
+    )
+    capture = populated.lifecycle.captures()[0]
+    store.put(capture.model_copy(update={"topic_id": "discord-2"}))
+    report = check(populated)
+    assert report.authority.defects == {
+        "artifact-file-missing": 1,  # the orphan names a file that was never stored
+        "artifact-version-orphan": 1,
+        "capture-topic-missing": 1,
+        "evidence-topic-missing": 1,
+    }
+    assert isinstance(store.get(ArtifactVersion, "gone@1"), ArtifactVersion)
+    assert not [p for p in PRIVATE if p in report.model_dump_json()]
