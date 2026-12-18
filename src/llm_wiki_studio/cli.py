@@ -1,5 +1,5 @@
 """Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall, the agent memory MCP server and its Hermes enablement."""
+retrieve, recall, benchmark, the agent memory MCP server and its Hermes enablement."""
 
 from __future__ import annotations
 
@@ -171,6 +171,12 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         )
         if name == "recall":
             command.add_argument("--budget", type=int, default=1000, help="token budget")
+    bench = sub.add_parser(
+        "benchmark",
+        help="compare recall disabled vs enabled on the synthetic corpus, in a throwaway "
+        "directory, as JSON (exit 1 if a check fails)",
+    )
+    bench.add_argument("--output", type=Path, help="also write the JSON result to this file")
     sub.add_parser(
         "mcp",
         help="serve the agent memory tools over MCP stdio (needs LLM_WIKI_STUDIO_DATA_DIR)",
@@ -205,6 +211,17 @@ def _recall(studio: Studio, args: argparse.Namespace) -> None:
         print(studio.recall.retrieve(RecallQuery(**query)).model_dump_json())
 
 
+def _benchmark(output: Path | None) -> int:
+    from llm_wiki_studio import benchmark
+
+    result = benchmark.run()
+    text = result.model_dump_json(indent=2)
+    if output is not None:
+        output.write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0 if result.passed else 1
+
+
 def _hermes(settings: Settings, args: argparse.Namespace) -> None:
     """Changes only the named Hermes home; never opens or creates the Studio data."""
     integration = HermesIntegration(
@@ -233,6 +250,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "hermes":
             _hermes(settings, args)
             return 0
+        if args.command == "benchmark":  # never opens the configured data directory
+            return _benchmark(args.output)
         studio = Studio(settings)
         if args.command == "init":
             studio.stock.wiki.init()

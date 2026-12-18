@@ -157,8 +157,9 @@ class MemoryService:
         """Ranked results with diagnostics; never records recall."""
         return self.studio.recall.retrieve(query, record=False)
 
-    def recall(self, query: RecallInput) -> RecallOutput:
-        found = self.studio.recall.context(query)
+    def recall(self, query: RecallInput, *, record: bool = True) -> RecallOutput:
+        """`record=False` leaves memory strength untouched (diagnostics, benchmarks)."""
+        found = self.studio.recall.context(query, record=record)
         notes = {h.provenance.note for h in found.results if h.path in found.included}
         open_ = self.conflicts.open_for({n for n in notes if n})
         return RecallOutput(**found.model_dump(), conflicts=open_)

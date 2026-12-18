@@ -225,9 +225,10 @@ a.graph-node:hover text { text-decoration: underline; }
 }
 .artifact-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 2rem 3.5rem; margin-top: 2.25rem; }
 .artifact-facts p { margin: 0 0 0.5rem; max-width: var(--measure); }
-.versions { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-.versions th, .versions td { text-align: left; padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
-.versions thead th { color: var(--muted); font-weight: 600; }
+.versions, .measures { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.measures { max-width: 52rem; }
+.versions th, .versions td, .measures th, .measures td { text-align: left; padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+.versions thead th, .measures thead th { color: var(--muted); font-weight: 600; }
 .versions tr[aria-current] th, .versions tr[aria-current] td { background: var(--sheet); }
 .versions td a + a { margin-left: 0.75rem; }
 
@@ -277,7 +278,7 @@ details > summary.message-text { cursor: pointer; }
   .timeline li { grid-template-columns: 1fr; }
   .facts { grid-template-columns: 1fr; }
   .facts dd { margin-bottom: 0.5rem; }
-  .versions th, .versions td { padding-right: 0.4rem; }
+  .versions th, .versions td, .measures th, .measures td { padding-right: 0.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }

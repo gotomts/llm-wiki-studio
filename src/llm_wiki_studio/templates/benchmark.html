@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% set section = "health" %}
+{% macro pct(value) %}{% if value is none %}{{ _("n/a") }}{% else %}{{ "%.1f"|format(value * 100) }}%{% endif %}{% endmacro %}
+{% macro change(value) %}{% if value is none %}{{ _("n/a") }}{% else %}{{ "%+.1f"|format(value * 100) }} pt{% endif %}{% endmacro %}
+{% block title %}{{ _("Baseline benchmark") }}{% endblock %}
+{% block main %}
+<p class="crumbs"><a href="/health">{{ _("Health") }}</a></p>
+<h1>{{ _("Baseline benchmark") }}</h1>
+<p class="lede">{{ _("The synthetic corpus is built in a throwaway directory, never in this Studio's data. Every question is answered twice: with Wiki recall disabled, the agent gets no context; with it enabled, the agent memory protocol assembles one. Each metric is measured from that context against the corpus's expected claims. No answer is generated or judged.") }}</p>
+<dl class="facts">
+  <dt>{{ _("Corpus") }}</dt><dd>{{ result.corpus.name }} · {{ _n("{n} turn", "{n} turns", result.corpus.turns) }} · {{ _n("{n} question", "{n} questions", result.corpus.questions) }}</dd>
+  <dt>{{ _("Corpus SHA-256") }}</dt><dd><code>{{ result.corpus.sha256 }}</code></dd>
+  <dt>{{ _("Result SHA-256") }}</dt><dd><code>{{ result.sha256 }}</code></dd>
+  <dt>{{ _("Outcome") }}</dt><dd>{{ _("Every check passed.") if result.passed else _("At least one check failed.") }} <a href="/api/benchmark">JSON</a></dd>
+</dl>
+
+<section aria-labelledby="metrics-h">
+  <h2 id="metrics-h">{{ _("Recall disabled vs enabled") }}</h2>
+  <table class="measures">
+    <thead><tr><th scope="col">{{ _("Metric") }}</th><th scope="col">{{ _("Disabled") }}</th><th scope="col">{{ _("Enabled") }}</th><th scope="col">{{ _("Change") }}</th></tr></thead>
+    <tbody>
+      {% for key, label in (("retrieval_coverage", _("Retrieval coverage")), ("provenance_coverage", _("Provenance coverage")), ("stale_exclusion", _("Stale exclusion")), ("conflict_detection", _("Conflict detection")), ("token_budget_compliance", _("Token budget compliance"))) %}
+      <tr><th scope="row">{{ label }}</th><td>{{ pct(result.runs.disabled.metrics[key]) }}</td><td>{{ pct(result.runs.enabled.metrics[key]) }}</td><td>{{ change(result.improvement[key]) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <ul class="plain checks">
+    {% for c in result.checks %}<li>{{ "✓" if c.passed else "✗" }} {{ _(c.name) }}</li>{% endfor %}
+  </ul>
+</section>
+
+<section aria-labelledby="questions-h">
+  <h2 id="questions-h">{{ _("Questions") }}</h2>
+  <ol class="recall-results">
+    {% for q in result.runs.enabled.questions %}
+    <li>
+      <h3><code>{{ q.query }}</code> <span class="kind">{{ q.id }}</span></h3>
+      <dl class="facts recall-facts">
+        <dt>{{ _("Tokens") }}</dt><dd>{{ _("{used} of {budget}", used=q.tokens_used, budget=q.budget) }}</dd>
+        <dt>{{ _("Expected claims") }}</dt><dd>
+          {% if q.claims %}<ul class="plain">{% for c in q.claims %}<li>{{ "✓" if c.covered else "✗" }} {{ c.claim }}</li>{% endfor %}</ul>{% else %}{{ _("None") }}{% endif %}
+        </dd>
+        <dt>{{ _("Must not appear as current") }}</dt><dd>
+          {% if q.stale %}<ul class="plain">{% for s in q.stale %}<li>{{ "✗" if s.present else "✓" }} {{ s.claim }}</li>{% endfor %}</ul>{% else %}{{ _("None") }}{% endif %}
+        </dd>
+        <dt>{{ _("Open conflicts") }}</dt><dd>{{ q.conflicts_surfaced|join(", ") or _("None") }}{% if q.conflicts_expected %} ({{ _("expected: {keys}", keys=q.conflicts_expected|join(", ")) }}){% endif %}</dd>
+        <dt>{{ _("Entries with provenance") }}</dt><dd>{{ _("{n} of {total}", n=q.provenanced, total=q.entries) }}</dd>
+      </dl>
+      <details>
+        <summary>{{ _("Context block") }}</summary>
+        <pre class="recall-context">{{ q.context }}</pre>
+      </details>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

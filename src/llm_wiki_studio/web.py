@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from llm_wiki_studio import i18n
+from llm_wiki_studio import benchmark, i18n
 from llm_wiki_studio.artifacts import (
     ArtifactError,
     ArtifactInput,
@@ -446,6 +446,10 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         )
         return response
 
+    @app.get("/benchmark", response_class=HTMLResponse)
+    def benchmark_page(request: Request) -> HTMLResponse:
+        return render(request, "benchmark.html", result=benchmark.run())
+
     @app.get("/status", response_class=HTMLResponse)
     def status(request: Request) -> HTMLResponse:
         return render(request, "status.html", settings=studio.settings)
@@ -577,6 +581,10 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     @app.post("/api/recall")
     def api_recall(body: ContextQuery) -> Any:
         return _dump(studio.recall.context(body))
+
+    @app.get("/api/benchmark")
+    def api_benchmark() -> Any:
+        return _dump(benchmark.run())
 
     @app.get("/api/status")
     def api_status() -> Any:

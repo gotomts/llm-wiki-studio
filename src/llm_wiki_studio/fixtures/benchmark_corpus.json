@@ -1,0 +1,224 @@
+{
+  "format": "llm-wiki-studio-benchmark-corpus",
+  "version": 1,
+  "name": "synthetic-harbor-ledger",
+  "description": "A fictional billing project. Every name, statement and URL here is synthetic.",
+  "session": "bench_20250106_harbor",
+  "turns": [
+    {
+      "id": "t01",
+      "at": "2025-01-06T09:00:00Z",
+      "user": "Let us write down what Harbor Ledger is: the billing ledger for the pilot, storing entries in Kelp Store and publishing through Tidewater Queue.",
+      "assistant": "Recorded the Harbor Ledger project with its storage and publishing dependencies.",
+      "notes": [
+        {
+          "type": "project",
+          "name": "Harbor Ledger",
+          "content": "Harbor Ledger is the pilot billing ledger; it stores entries in [[Kelp Store]] and publishes events through [[Tidewater Queue]]."
+        }
+      ]
+    },
+    {
+      "id": "t02",
+      "at": "2025-01-08T09:00:00Z",
+      "user": "Kelp Store keeps one append-only log per tenant and compacts each log nightly at 02:00 UTC.",
+      "assistant": "Noted the Kelp Store log layout and its nightly compaction schedule.",
+      "notes": [
+        {
+          "type": "entity",
+          "name": "Kelp Store",
+          "content": "Kelp Store keeps one append-only log per tenant and compacts each log nightly at 02:00 UTC."
+        }
+      ]
+    },
+    {
+      "id": "t03",
+      "at": "2025-01-10T09:00:00Z",
+      "user": "Tidewater Queue delivers each event at least once, in order per account. That is the contract consumers rely on.",
+      "assistant": "Recorded the Tidewater Queue delivery contract for its consumers.",
+      "notes": [
+        {
+          "type": "entity",
+          "name": "Tidewater Queue",
+          "content": "Tidewater Queue delivers each event at least once, in order per account."
+        }
+      ]
+    },
+    {
+      "id": "t04",
+      "at": "2025-01-13T09:00:00Z",
+      "user": "Decision for the pilot: the release freeze runs from 3 March to 14 March 2025, no deploys in that window.",
+      "assistant": "Filed the release freeze decision with its dates.",
+      "notes": [
+        {
+          "type": "decision",
+          "name": "Release freeze window",
+          "content": "The release freeze runs from 3 March to 14 March 2025; nothing is deployed in that window."
+        }
+      ]
+    },
+    {
+      "id": "t05",
+      "at": "2025-01-15T09:00:00Z",
+      "user": "Decision on exports: ledger exports are retained for 90 days and then deleted by the cleanup job.",
+      "assistant": "Filed the export retention decision.",
+      "notes": [
+        {
+          "type": "decision",
+          "name": "Export retention",
+          "content": "Ledger exports are retained for 90 days, then the cleanup job deletes them."
+        }
+      ]
+    },
+    {
+      "id": "t06",
+      "at": "2025-01-17T09:00:00Z",
+      "user": "Decision on hosting: Harbor Ledger deploys to region north-1 for the whole pilot period.",
+      "assistant": "Filed the deployment region decision for the pilot.",
+      "notes": [
+        {
+          "type": "decision",
+          "name": "Deployment region",
+          "content": "Harbor Ledger deploys to region north-1 for the pilot."
+        }
+      ]
+    },
+    {
+      "id": "t07",
+      "at": "2025-01-20T09:00:00Z",
+      "user": "Mira Okafor owns the Harbor Ledger on-call rotation and approves every schema migration.",
+      "assistant": "Recorded Mira Okafor's responsibilities for the ledger.",
+      "notes": [
+        {
+          "type": "entity",
+          "name": "Mira Okafor",
+          "content": "Mira Okafor owns the [[Harbor Ledger]] on-call rotation and approves every schema migration."
+        }
+      ]
+    },
+    {
+      "id": "t08",
+      "at": "2025-01-22T09:00:00Z",
+      "user": "One more detail on the tidewater queue: it retries a failed delivery after 30 seconds, up to five times.",
+      "assistant": "Updated the queue note with its retry behaviour.",
+      "notes": [
+        {
+          "type": "entity",
+          "name": "Tidewater queue",
+          "content": "Tidewater queue delivers each event at least once, in order per account, and retries a failed delivery after 30 seconds, up to five times."
+        }
+      ]
+    },
+    {
+      "id": "t09",
+      "at": "2025-02-20T09:00:00Z",
+      "user": "Schedule change from the release team: the freeze now runs from 7 April to 18 April 2025.",
+      "assistant": "Updated the release freeze window with the new dates.",
+      "notes": [
+        {
+          "type": "decision",
+          "name": "Release freeze window",
+          "content": "The release freeze runs from 7 April to 18 April 2025; nothing is deployed in that window."
+        }
+      ]
+    },
+    {
+      "id": "t10",
+      "at": "2025-02-24T09:00:00Z",
+      "user": "Correction from finance: ledger exports must be retained for 400 days before the cleanup job may delete them.",
+      "assistant": "That contradicts the stored retention decision; I will ask before changing it.",
+      "contradicts": {
+        "note": "Export retention",
+        "statement": "Ledger exports are retained for 400 days, then the cleanup job deletes them."
+      },
+      "correct": true
+    },
+    {
+      "id": "t11",
+      "at": "2025-02-26T09:00:00Z",
+      "user": "Change of plan, not confirmed yet: Harbor Ledger should move its hosting to region south-2.",
+      "assistant": "That contradicts the stored hosting decision; it stays open until you confirm.",
+      "contradicts": {
+        "note": "Deployment region",
+        "statement": "Harbor Ledger deploys to region south-2 for the pilot."
+      },
+      "correct": false
+    },
+    {
+      "id": "t12",
+      "at": "2025-02-27T09:00:00Z",
+      "user": "Weekly sync: the compaction report for Kelp Store gets a demo on Friday 28 February.",
+      "assistant": "Noted the compaction report demo in the weekly sync.",
+      "notes": []
+    }
+  ],
+  "questions": [
+    {
+      "id": "q01",
+      "query": "Harbor Ledger storage",
+      "budget": 1000,
+      "expect": [
+        {"claim": "stores entries in [[Kelp Store]]", "from": "t01"},
+        {"claim": "one append-only log per tenant", "from": "t02"}
+      ],
+      "stale": [],
+      "conflicts": []
+    },
+    {
+      "id": "q02",
+      "query": "release freeze window",
+      "budget": 1000,
+      "expect": [{"claim": "7 April to 18 April 2025", "from": "t09"}],
+      "stale": ["3 March to 14 March 2025"],
+      "conflicts": []
+    },
+    {
+      "id": "q03",
+      "query": "export retention",
+      "budget": 1000,
+      "expect": [{"claim": "retained for 400 days", "from": "t10"}],
+      "stale": ["retained for 90 days"],
+      "conflicts": []
+    },
+    {
+      "id": "q04",
+      "query": "deployment region",
+      "budget": 1000,
+      "expect": [{"claim": "region north-1", "from": "t06"}],
+      "stale": [],
+      "conflicts": ["deployment-region"]
+    },
+    {
+      "id": "q05",
+      "query": "tidewater retry",
+      "budget": 1000,
+      "expect": [{"claim": "retries a failed delivery after 30 seconds", "from": "t08"}],
+      "stale": [],
+      "conflicts": []
+    },
+    {
+      "id": "q06",
+      "query": "Mira Okafor",
+      "budget": 1000,
+      "expect": [{"claim": "approves every schema migration", "from": "t07"}],
+      "stale": [],
+      "conflicts": []
+    },
+    {
+      "id": "q07",
+      "query": "compaction report demo",
+      "budget": 1000,
+      "expect": [{"claim": "gets a demo on Friday 28 February", "from": "t12"}],
+      "stale": [],
+      "conflicts": []
+    },
+    {
+      "id": "q08",
+      "query": "Harbor Ledger",
+      "budget": 80,
+      "expect": [],
+      "stale": ["3 March to 14 March 2025", "retained for 90 days"],
+      "conflicts": []
+    }
+  ]
+}

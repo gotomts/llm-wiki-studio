@@ -352,6 +352,54 @@ JA: dict[str, str] = {
         "この戦略では、クエリに一致する現行のノートもクロニクルの発言もありません。"
         "コンテキストは空で、何も作り出していません。"
     ),
+    # benchmark
+    "Baseline benchmark": "ベースラインのベンチマーク",
+    "The synthetic corpus is built in a throwaway directory, never in this Studio's data. "
+    "Every question is answered twice: with Wiki recall disabled, the agent gets no context; "
+    "with it enabled, the agent memory protocol assembles one. Each metric is measured from "
+    "that context against the corpus's expected claims. No answer is generated or judged.": (
+        "合成コーパスは使い捨てのディレクトリに構築し、この Studio のデータには触れません。"
+        "各質問に 2 回答えます。Wiki の想起を無効にするとエージェントはコンテキストを受け取らず、"
+        "有効にするとエージェント記憶プロトコルがコンテキストを組み立てます。"
+        "各指標はそのコンテキストをコーパスの期待クレームと照合して測ります。"
+        "回答の生成や採点はしません。"
+    ),
+    "Corpus": "コーパス",
+    "{n} turn": "{n} 件の発言",
+    "{n} turns": "{n} 件の発言",
+    "{n} question": "{n} 件の質問",
+    "{n} questions": "{n} 件の質問",
+    "Corpus SHA-256": "コーパスの SHA-256",
+    "Result SHA-256": "結果の SHA-256",
+    "Outcome": "結果",
+    "Every check passed.": "すべてのチェックに合格しました。",
+    "At least one check failed.": "不合格のチェックがあります。",
+    "Recall disabled vs enabled": "想起の無効と有効の比較",
+    "Metric": "指標",
+    "Disabled": "無効",
+    "Enabled": "有効",
+    "Change": "差分",
+    "n/a": "該当なし",
+    "Retrieval coverage": "検索の網羅率",
+    "Provenance coverage": "出典の網羅率",
+    "Stale exclusion": "古い記述の除外率",
+    "Conflict detection": "矛盾の検出率",
+    "Token budget compliance": "トークン予算の遵守率",
+    "recall improves retrieval coverage": "想起で検索の網羅率が上がる",
+    "every recalled entry has provenance": "想起したすべての項目に出典がある",
+    "no superseded statement appears as current": "置き換え済みの記述が現行として出ない",
+    "open conflicts are surfaced": "未解決の矛盾が示される",
+    "every context fits its token budget": "すべてのコンテキストがトークン予算に収まる",
+    "Questions": "質問",
+    "Tokens": "トークン",
+    "{used} of {budget}": "{budget} 中 {used}",
+    "Expected claims": "期待クレーム",
+    "Must not appear as current": "現行として出てはならない記述",
+    "Open conflicts": "未解決の矛盾",
+    "expected: {keys}": "期待: {keys}",
+    "Entries with provenance": "出典のある項目",
+    "{n} of {total}": "{total} 件中 {n} 件",
+    "None": "なし",
     # status
     "Studio reads {source} sessions from Hermes and keeps only the configured threads and "
     "channels.": (

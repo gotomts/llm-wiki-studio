@@ -36,6 +36,10 @@ class RecordStore:
         self._conn.executescript(SCHEMA)
         self._lock = threading.RLock()
 
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
     @contextmanager
     def transaction(self) -> Iterator[None]:
         """One atomic write transaction across processes; nested calls join the outer one."""
