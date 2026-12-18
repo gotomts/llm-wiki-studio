@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set section = "health" %}
+{% set labels = {"ok": _("OK"), "drift": _("Derived drift"), "defect": _("Authority defect"), "missing": _("Missing"), "pending": _("Refreshed on the next recall"), "unknown": _("Unknown until the authority is repaired"), "disabled": _("Disabled")} %}
+{% block title %}{{ _("Health") }}{% endblock %}
+{% block main %}
+<h1>{{ _("Health") }}</h1>
+<p class="lede">{{ _("The records and stored artifact HTML are the authority. The vault, its index and its link graph are derived from them and can be rebuilt at any time; the authority can only be restored from a backup. This page shows counts and states only, never stored content.") }}</p>
+<dl class="facts">
+  <dt>{{ _("Overall") }}</dt><dd><strong>{{ labels[health.status] }}</strong></dd>
+  {% for action in health.actions %}<dt>{{ _("Next step") }}</dt><dd class="notice">{{ _(action) }}</dd>{% endfor %}
+</dl>
+
+<section aria-labelledby="authority-h">
+  <h2 id="authority-h">{{ _("Authority") }}</h2>
+  {% set a = health.authority %}
+  <dl class="facts">
+    <dt>{{ _("State") }}</dt><dd>{{ labels[a.status] }}</dd>
+    <dt>{{ _("Captured turns") }}</dt><dd>{{ _("{total} in total: {curated} curated, {pending} pending, {failed} failed, {held} held by a conflict", total=a.captures.total, curated=a.captures.curated, pending=a.captures.pending, failed=a.captures.failed, held=a.captures.held) }}</dd>
+    <dt>{{ _("Compiled notes") }}</dt><dd>{{ _("{current} current, {superseded} superseded revisions", current=a.notes.current, superseded=a.notes.superseded) }}</dd>
+    <dt>{{ _("Conflicts") }}</dt><dd>{{ _("{open} open, {applied} applied, {stale} stale", open=a.conflicts.open, applied=a.conflicts.applied, stale=a.conflicts.stale) }}</dd>
+    <dt>{{ _("Artifacts") }}</dt><dd>{{ _("{artifacts} artifacts, {versions} stored versions", artifacts=a.artifacts.artifacts, versions=a.artifacts.versions) }}</dd>
+    <dt>{{ _("Defects") }}</dt><dd>{% if a.defects %}<ul class="plain problems">{% for code, n in a.defects.items() %}<li><code>{{ code }}</code> × {{ n }}</li>{% endfor %}</ul>{% else %}{{ _("None") }}{% endif %}</dd>
+    <dt>{{ _("Backup manifest SHA-256") }}</dt><dd>{% if a.sha256 %}<code>{{ a.sha256 }}</code>{% else %}{{ _("Not available while the authority has defects") }}{% endif %}</dd>
+  </dl>
+</section>
+
+<section aria-labelledby="derived-h">
+  <h2 id="derived-h">{{ _("Derived state") }}</h2>
+  {% set d = health.derived %}
+  <dl class="facts">
+    <dt>{{ _("State") }}</dt><dd>{{ labels[d.status] }}</dd>
+    <dt>{{ _("Vault") }}</dt><dd>{{ labels[d.vault.status] }} · {{ _("{expected} projected files: {missing} missing, {changed} changed, {unexpected} unexpected", expected=d.vault.expected, missing=d.vault.missing, changed=d.vault.changed, unexpected=d.vault.unexpected) }}</dd>
+    <dt>{{ _("Index") }}</dt><dd>{{ labels[d.index.status] }}</dd>
+    <dt>{{ _("Link graph") }}</dt><dd>{{ labels[d.graph.status] }} · {{ _("{links} of {expected} links, {dead} dead, {orphans} orphans", links=d.graph.links, expected=d.graph.expected_links, dead=d.graph.dead_links, orphans=d.graph.orphans) }}</dd>
+    <dt>{{ _("Cache") }}</dt><dd>{{ labels[d.cache] }}</dd>
+    <dt>{{ _("Recall") }}</dt><dd>{% if d.recall %}{{ _("{notes} notes recalled, {total} recalls in total", notes=d.recall.recalled_notes, total=d.recall.total_recalls) }}{% else %}{{ labels["missing"] }}{% endif %}</dd>
+  </dl>
+</section>
+
+<section aria-labelledby="bench-h">
+  <h2 id="bench-h">{{ _("Baseline benchmark") }}</h2>
+  <p><a href="/benchmark">{{ _("Run the synthetic benchmark: recall disabled vs enabled") }}</a></p>
+</section>
+{% endblock %}

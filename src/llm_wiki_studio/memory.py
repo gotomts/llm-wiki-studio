@@ -148,6 +148,26 @@ class MemoryStats(BaseModel):
     recall: RecallStats
 
 
+def capture_stats(captures: list[Capture], held: set[str]) -> CaptureStats:
+    return CaptureStats(
+        total=len(captures),
+        curated=sum(1 for c in captures if c.curated_at),
+        held=sum(1 for c in captures if c.id in held and not c.curated_at),
+        failed=sum(1 for c in captures if c.curation_error and not c.curated_at),
+        pending=sum(1 for c in captures if not c.curated_at and c.id not in held),
+        last_captured_at=max((c.captured_at for c in captures), default=None),
+        last_curated_at=max((c.curated_at for c in captures if c.curated_at), default=None),
+    )
+
+
+def note_stats(notes: list[CompiledNote]) -> NoteStats:
+    return NoteStats(
+        current=len(notes),
+        revisions=sum(len(n.revisions) for n in notes),
+        superseded=sum(len(n.history) for n in notes),
+    )
+
+
 class MemoryService:
     def __init__(self, studio: Studio) -> None:
         self.studio = studio
@@ -198,20 +218,8 @@ class MemoryService:
             counts = h.graph.recall_counts()
         vault = graph["engine"].get("vault", {})
         return MemoryStats(
-            captures=CaptureStats(
-                total=len(captures),
-                curated=sum(1 for c in captures if c.curated_at),
-                held=sum(1 for c in captures if c.id in held and not c.curated_at),
-                failed=sum(1 for c in captures if c.curation_error and not c.curated_at),
-                pending=sum(1 for c in captures if not c.curated_at and c.id not in held),
-                last_captured_at=max((c.captured_at for c in captures), default=None),
-                last_curated_at=max((c.curated_at for c in captures if c.curated_at), default=None),
-            ),
-            notes=NoteStats(
-                current=len(notes),
-                revisions=sum(len(n.revisions) for n in notes),
-                superseded=sum(len(n.history) for n in notes),
-            ),
+            captures=capture_stats(captures, held),
+            notes=note_stats(notes),
             conflicts=ConflictStats(**self.conflicts.counts()),
             graph=GraphStats(
                 **{k: graph["compiled"][k] for k in ("links", "dead_links", "orphans")}

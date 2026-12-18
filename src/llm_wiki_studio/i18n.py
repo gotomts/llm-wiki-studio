@@ -352,6 +352,69 @@ JA: dict[str, str] = {
         "この戦略では、クエリに一致する現行のノートもクロニクルの発言もありません。"
         "コンテキストは空で、何も作り出していません。"
     ),
+    # health
+    "The records and stored artifact HTML are the authority. The vault, its index and its "
+    "link graph are derived from them and can be rebuilt at any time; the authority can only "
+    "be restored from a backup. This page shows counts and states only, never stored "
+    "content.": (
+        "レコードと保存済みのアーティファクト HTML が正本です。Vault、そのインデックスと"
+        "リンクグラフは正本から導出され、いつでも再構築できます。正本はバックアップからしか"
+        "復元できません。このページは件数と状態だけを示し、保存内容は表示しません。"
+    ),
+    "OK": "正常",
+    "Derived drift": "導出状態のずれ",
+    "Authority defect": "正本の欠陥",
+    "Missing": "なし",
+    "Refreshed on the next recall": "次回の想起で更新",
+    "Unknown until the authority is repaired": "正本を修復するまで不明",
+    "Disabled": "無効",
+    "Overall": "全体",
+    "Next step": "次の手順",
+    "Restore the authority from a verified backup into a new data directory "
+    "(llm-wiki-studio restore); a rebuild cannot repair it.": (
+        "検証済みのバックアップから新しいデータディレクトリへ正本を復元してください"
+        "（llm-wiki-studio restore）。再構築では修復できません。"
+    ),
+    "Rebuild the derived vault, index and graph from the authority (llm-wiki-studio recover).": (
+        "正本から Vault、インデックス、グラフを再構築してください（llm-wiki-studio recover）。"
+    ),
+    "Authority": "正本",
+    "Captured turns": "記録した発言",
+    "{total} in total: {curated} curated, {pending} pending, {failed} failed, "
+    "{held} held by a conflict": (
+        "合計 {total} 件：整理済み {curated} 件、未整理 {pending} 件、失敗 {failed} 件、"
+        "矛盾で保留 {held} 件"
+    ),
+    "{current} current, {superseded} superseded revisions": (
+        "現行 {current} 件、置き換え済みの版 {superseded} 件"
+    ),
+    "Conflicts": "矛盾",
+    "{open} open, {applied} applied, {stale} stale": (
+        "未解決 {open} 件、適用済み {applied} 件、失効 {stale} 件"
+    ),
+    "{artifacts} artifacts, {versions} stored versions": (
+        "アーティファクト {artifacts} 件、保存済みバージョン {versions} 件"
+    ),
+    "Defects": "欠陥",
+    "Backup manifest SHA-256": "バックアップ manifest の SHA-256",
+    "Not available while the authority has defects": "正本に欠陥がある間は得られません",
+    "Derived state": "導出された状態",
+    "Vault": "Vault",
+    "{expected} projected files: {missing} missing, {changed} changed, {unexpected} unexpected": (
+        "投影ファイル {expected} 件：欠落 {missing} 件、変更 {changed} 件、余分 {unexpected} 件"
+    ),
+    "Index": "インデックス",
+    "Link graph": "リンクグラフ",
+    "{links} of {expected} links, {dead} dead, {orphans} orphans": (
+        "リンク {expected} 件中 {links} 件、リンク切れ {dead} 件、孤立 {orphans} 件"
+    ),
+    "Cache": "キャッシュ",
+    "{notes} notes recalled, {total} recalls in total": (
+        "想起したノート {notes} 件、想起は合計 {total} 回"
+    ),
+    "Run the synthetic benchmark: recall disabled vs enabled": (
+        "合成ベンチマークを実行：想起の無効と有効を比較"
+    ),
     # benchmark
     "Baseline benchmark": "ベースラインのベンチマーク",
     "The synthetic corpus is built in a throwaway directory, never in this Studio's data. "
@@ -376,7 +439,6 @@ JA: dict[str, str] = {
     "At least one check failed.": "不合格のチェックがあります。",
     "Recall disabled vs enabled": "想起の無効と有効の比較",
     "Metric": "指標",
-    "Disabled": "無効",
     "Enabled": "有効",
     "Change": "差分",
     "n/a": "該当なし",

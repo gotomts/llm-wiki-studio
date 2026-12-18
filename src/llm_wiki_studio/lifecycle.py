@@ -25,7 +25,7 @@ import json
 import re
 import tempfile
 import unicodedata
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -508,7 +508,7 @@ class Lifecycle:
         A stale conflict keeps its turn held too; claiming it again against the current
         revision opens a new conflict for the owner to decide.
         """
-        return {c.capture_id for c in self.store.all(Conflict) if c.status in ("open", "stale")}
+        return held_captures(self.store.all(Conflict))
 
     def capture_record(self, capture_id: str) -> Capture | None:
         return self.store.get(Capture, capture_id)
@@ -516,6 +516,11 @@ class Lifecycle:
     def captures(self) -> list[Capture]:
         """The chronicle, newest first."""
         return sorted(self.store.all(Capture), key=_order, reverse=True)
+
+
+def held_captures(conflicts: Iterable[Conflict]) -> set[str]:
+    """The captured turns open or stale conflicts hold from curation."""
+    return {c.capture_id for c in conflicts if c.status in ("open", "stale")}
 
 
 def _at(capture: Capture) -> datetime:

@@ -1,5 +1,5 @@
 """Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall, backup, restore, benchmark, the agent memory MCP server and its Hermes
+retrieve, recall, health, backup, restore, benchmark, the agent memory MCP server and its Hermes
 enablement."""
 
 from __future__ import annotations
@@ -188,6 +188,10 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
     restore.add_argument(
         "--into", required=True, type=Path, help="a new or empty data directory; never merged"
     )
+    sub.add_parser(
+        "health",
+        help="report authority defects and derived drift as JSON (exit 1 unless healthy)",
+    )
     bench = sub.add_parser(
         "benchmark",
         help="compare recall disabled vs enabled on the synthetic corpus, in a throwaway "
@@ -292,6 +296,12 @@ def main(argv: list[str] | None = None) -> int:
             print(studio.curate(args.limit).model_dump_json())
         elif args.command == "backup":
             print(backup.export(studio.stock, args.output).model_dump_json(indent=2))
+        elif args.command == "health":
+            from llm_wiki_studio import health
+
+            report = health.check(studio)
+            print(report.model_dump_json(indent=2))
+            return 0 if report.status == "ok" else 1
         elif args.command == "rebuild-vault":
             studio.rebuild_vault()
             print(f"Rebuilt {studio.stock.wiki.vault_path}")
