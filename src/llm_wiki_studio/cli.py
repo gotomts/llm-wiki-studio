@@ -1,4 +1,4 @@
-"""Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault."""
+"""Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph."""
 
 from __future__ import annotations
 
@@ -140,6 +140,11 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
     curate = sub.add_parser("curate", help="compile pending captured turns into wiki notes")
     curate.add_argument("--limit", type=int, default=MAX_BATCH, help="turns per run")
     sub.add_parser("rebuild-vault", help="delete and rebuild the derived llmwiki vault")
+    graph = sub.add_parser("graph", help="maintain or inspect the compiled-note link graph")
+    graph_actions = graph.add_subparsers(dest="action", required=True)
+    graph_actions.add_parser("update", help="re-read vault files changed since the last update")
+    graph_actions.add_parser("rebuild", help="rebuild the link graph from the whole vault")
+    graph_actions.add_parser("health", help="print nodes, links, dead links and orphans as JSON")
     return parser
 
 
@@ -165,6 +170,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "rebuild-vault":
             studio.rebuild_vault()
             print(f"Rebuilt {studio.stock.wiki.vault_path}")
+        elif args.command == "graph" and args.action == "update":
+            print(json.dumps({"processed": studio.graph.update()}))
+        elif args.command == "graph" and args.action == "rebuild":
+            print(json.dumps(studio.graph.rebuild()))
+        elif args.command == "graph":
+            print(studio.graph.wiki().model_dump_json())
         elif args.command == "artifact":
             for a in studio.stock.artifacts.all():
                 print(f"{a.id}\t{a.current_version}\t{a.title}\t{studio.artifact_url(a.id)}")

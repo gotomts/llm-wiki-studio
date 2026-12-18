@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import note_type, turn with context %}
+{% from "_macros.html" import graph_drawing, graph_legend, note_type, turn with context %}
 {% set section = "notes" %}
 {% set current = note.current %}
 {% block title %}{{ current.name }}{% endblock %}
@@ -10,14 +10,40 @@
 
 <div class="topic-layout">
   <div class="topic-main">
-    <section class="note-section" aria-labelledby="links-h">
+    {# Explicit links are this note's own; backlinks and two-hop neighbors are derived. #}
+    {% set links = graph.links if graph else links %}
+    <section class="note-section" id="note-links" aria-labelledby="links-h">
       <h2 id="links-h">{{ _("Links to") }}</h2>
+      <p class="quiet">{{ _("Explicit: the [[wikilinks]] in this note's current revision.") }}</p>
       {% if links %}
       <ul class="plain">
         {% for l in links %}<li>{% if l.exists %}<a href="/notes/{{ l.key }}">{{ l.name }}</a>{% else %}{{ l.name }} <span class="kind">{{ _("not compiled yet") }}</span>{% endif %}</li>{% endfor %}
       </ul>
       {% else %}<p class="quiet">{{ _("This note links to no other note.") }}</p>{% endif %}
     </section>
+
+    {% if graph %}
+    <section class="note-section" id="note-backlinks" aria-labelledby="backlinks-h">
+      <h2 id="backlinks-h">{{ _("Linked from") }}</h2>
+      <p class="quiet">{{ _("Derived: compiled notes whose current revision links here.") }}</p>
+      {% if graph.backlinks %}<ul class="plain">{% for n in graph.backlinks %}<li><a href="/notes/{{ n.key }}">{{ n.name }}</a> <span class="kind">{{ note_type(n.type) }}</span></li>{% endfor %}</ul>
+      {% else %}<p class="quiet">{{ _("No other compiled note links here.") }}</p>{% endif %}
+    </section>
+
+    <section class="note-section" id="note-two-hop" aria-labelledby="two-hop-h">
+      <h2 id="two-hop-h">{{ _("Two links away") }}</h2>
+      <p class="quiet">{{ _("Derived: notes that this note's links link to.") }}</p>
+      {% if graph.two_hop %}<ul class="plain">{% for n in graph.two_hop %}<li><a href="/notes/{{ n.key }}">{{ n.name }}</a> <span class="via">{{ _("via") }} {% for v in n.via %}<a href="/notes/{{ v }}">{{ (links|selectattr("key", "equalto", v)|first).name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span></li>{% endfor %}</ul>
+      {% else %}<p class="quiet">{{ _("No note is two links away.") }}</p>{% endif %}
+    </section>
+
+    <section class="note-section map-section" aria-labelledby="note-map-h">
+      <h2 id="note-map-h">{{ _("Link map") }}</h2>
+      {{ graph_legend(neighborhood=True) }}
+      {{ graph_drawing(drawing, _("Link map of {title}", title=current.name)) }}
+      <p><a href="/graph">{{ _("Open the wiki graph") }}</a></p>
+    </section>
+    {% endif %}
 
     <section class="note-section" aria-labelledby="evidence-h">
       <h2 id="evidence-h">{{ _("Evidence") }}</h2>

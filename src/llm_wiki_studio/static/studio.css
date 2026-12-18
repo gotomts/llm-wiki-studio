@@ -165,6 +165,35 @@ main > section { margin-top: 2.75rem; }
 .swatch-knowledge { border-color: var(--muted); }
 .swatch-open-question { background: #fff6df; border: 1.5px dashed var(--current); }
 
+/* Wiki graph: a derived drawing of explicit links between compiled notes */
+.graph-health { margin-bottom: 2rem; }
+.graph-lists { margin-top: 2rem; }
+.graph-lists > section { margin-top: 1.25rem; }
+.graph-lists h3 { margin: 0 0 0.4rem; color: var(--muted); font-size: 0.98rem; font-weight: 600; }
+.graph-map { display: block; max-width: 100%; min-width: 21rem; height: auto; font: 500 13px var(--sans); }
+.graph-tier { fill: var(--muted); font-size: 12px; font-weight: 650; }
+.graph-line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.graph-link { stroke: var(--ink); }
+.graph-derived { stroke-dasharray: 6 4; }
+.graph-dead { stroke-dasharray: 2 3; }
+.graph-arrowhead { fill: var(--muted); }
+.graph-node rect { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.5; }
+.graph-node text { fill: var(--ink); }
+.graph-seed rect { fill: #e7eaf6; stroke: var(--link); stroke-width: 2.5; }
+.graph-orphan rect { fill: #fff6df; stroke: var(--current); stroke-dasharray: 5 3; }
+.graph-missing rect { fill: var(--paper); stroke: var(--muted); stroke-dasharray: 2 3; }
+.graph-missing text { fill: var(--muted); }
+a.graph-node:hover rect, a.graph-node:focus-visible rect { stroke-width: 3; }
+a.graph-node:focus-visible { outline: none; }
+a.graph-node:hover text { text-decoration: underline; }
+.swatch-note { border-radius: 3px; }
+.swatch-seed { border-color: var(--link); background: #e7eaf6; border-radius: 3px; }
+.swatch-orphan { border: 1.5px dashed var(--current); background: #fff6df; border-radius: 3px; }
+.swatch-missing { border: 1.5px dotted var(--muted); background: var(--paper); border-radius: 3px; }
+.swatch-link, .swatch-derived, .swatch-dead { height: 0; border: 0; border-top: 2px solid var(--ink); }
+.swatch-derived { border-top: 2px dashed var(--muted); }
+.swatch-dead { border-top: 2px dotted var(--muted); }
+
 /* Topic detail */
 .summary { font-family: var(--serif); font-size: 1.2rem; line-height: 1.75; color: var(--ink); }
 .topic-layout {

@@ -27,6 +27,8 @@ from llm_wiki_studio.artifacts import (
     ArtifactIntegrityError,
     RegisterResult,
 )
+from llm_wiki_studio.graph import NoteNeighborhood
+from llm_wiki_studio.graph_map import draw_neighborhood, draw_wiki
 from llm_wiki_studio.lifecycle import FOLDERS, MAX_BATCH, TurnInput
 from llm_wiki_studio.models import (
     Artifact,
@@ -240,6 +242,12 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             raise HTTPException(404, "No compiled note with this address.")
         return note
 
+    def require_neighborhood(key: str) -> NoteNeighborhood:
+        neighborhood = studio.graph.note(key)
+        if neighborhood is None:
+            raise HTTPException(404, "No compiled note with this address.")
+        return neighborhood
+
     def require_capture(capture_id: str) -> Capture:
         capture = lifecycle.capture_record(capture_id)
         if capture is None:
@@ -364,7 +372,16 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     @app.get("/notes/{key}", response_class=HTMLResponse)
     def note_page(request: Request, key: str) -> HTMLResponse:
-        return render(request, "note.html", **note_view(require_note(key)))
+        note = require_note(key)
+        hood = studio.graph.note(key)  # None while the derived vault lacks the note
+        drawing = draw_neighborhood(note.id, note.current.name, hood) if hood else None
+        return render(request, "note.html", **note_view(note), graph=hood, drawing=drawing)
+
+    @app.get("/graph", response_class=HTMLResponse)
+    def wiki_graph(request: Request) -> HTMLResponse:
+        graph = studio.graph.wiki()
+        names = {n.key: n.name for n in graph.nodes}
+        return render(request, "graph.html", graph=graph, drawing=draw_wiki(graph), names=names)
 
     @app.get("/captures", response_class=HTMLResponse)
     def chronicle(request: Request) -> HTMLResponse:
@@ -493,6 +510,22 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     def api_note(key: str) -> Any:
         view = note_view(require_note(key))
         return _dump({**view, "topics": [t.id for t in view["topics"]]})
+
+    @app.get("/api/notes/{key}/graph")
+    def api_note_graph(key: str) -> Any:
+        return _dump(require_neighborhood(key))
+
+    @app.get("/api/graph")
+    def api_graph() -> Any:
+        return _dump(studio.graph.wiki())
+
+    @app.post("/api/graph/update")
+    def api_graph_update() -> Any:
+        return {"processed": studio.graph.update()}
+
+    @app.post("/api/graph/rebuild")
+    def api_graph_rebuild() -> Any:
+        return studio.graph.rebuild()
 
     @app.get("/api/search")
     def api_search(q: str) -> Any:

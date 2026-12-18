@@ -267,9 +267,11 @@ def test_the_vault_projects_the_chronicle_and_compiled_notes(studio: Studio) -> 
     assert STRICT_USER in files["chronicle/daily/2026-12-02.md"]
     sqlite = files["projects/sqlite.md"]  # the correction moved it from entities/
     assert "entities/sqlite.md" not in files
-    assert 'aliases: ["sqlite", "SQLite"]' in sqlite
-    assert "## For future assistant\n" + SQLITE_V2 in sqlite
-    assert SQLITE_V1 in sqlite  # history stays visible in the projection
+    assert 'aliases:\n  - "sqlite"\n  - "SQLite"\n' in sqlite  # a list form commas cannot split
+    # A current link names its canonical note; history keeps its text but is no longer a link.
+    current = SQLITE_V2.replace("[[Studio sync]]", "[[studio-sync|Studio sync]]")
+    assert "## For future assistant\n" + current in sqlite
+    assert SQLITE_V1.replace("[[", "[\\[") in sqlite  # history stays visible in the projection
     assert "queries/should-the-store-be-sharded.md" in files
     assert "comparisons/wal-vs-rollback-journal.md" in files
 

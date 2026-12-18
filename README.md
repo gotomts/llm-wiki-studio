@@ -30,6 +30,9 @@ runs on the same computer as Hermes, without authentication, listening on loopba
   through llmwiki-harness into atomic compiled notes (entities, concepts, comparisons, projects and
   queries) with aliases, wikilinks, source turns and revision history. See
   [Compiled wiki lifecycle](#compiled-wiki-lifecycle).
+- **Links the wiki.** Explicit `[[wikilinks]]` between compiled notes become forward links,
+  backlinks and two-hop neighborhoods, with dead links, orphan notes and graph statistics on a
+  Japanese/English graph page and in JSON. See [Linked graph](#linked-graph).
 
 ## Quickstart
 
@@ -58,12 +61,18 @@ The CLI behind those targets:
 | `llm-wiki-studio capture --session-id S --user U --assistant A [...]` | Capture one agent turn into the chronicle; prints `captured`, `duplicate` or `excluded` as JSON |
 | `llm-wiki-studio curate [--limit N]` | Compile pending captured turns into notes; prints counts and errors as JSON |
 | `llm-wiki-studio rebuild-vault` | Delete the derived llmwiki vault and rebuild it from the records |
+| `llm-wiki-studio graph update` | Incremental graph update: re-read vault files changed since the last update |
+| `llm-wiki-studio graph rebuild` | Full deterministic rebuild of the link graph from the whole vault |
+| `llm-wiki-studio graph health` | Print compiled notes, links, dead links, orphans and statistics as JSON |
 
 The same registration is available over HTTP: `POST /api/artifacts` with a JSON body
 `{"key", "title", "description", "html", "topic_ids", "source", "source_type"}`. Capture and
 curation are `POST /api/captures` with `{"source", "session_id", "turn_id", "user", "assistant",
 "occurred_at", "context", "topic_id", "url"}` and `POST /api/curate` with `{"limit"}`; they are read
-back with `GET /api/captures[/{id}]` and `GET /api/notes[/{key}]`.
+back with `GET /api/captures[/{id}]` and `GET /api/notes[/{key}]`. The link graph is
+`GET /api/graph` (nodes, explicit links, dead links, orphans and statistics) and
+`GET /api/notes/{key}/graph` (explicit links, backlinks and two-hop neighbors); `POST
+/api/graph/update` and `POST /api/graph/rebuild` maintain it.
 
 ### Configuration
 
@@ -157,7 +166,37 @@ its own records stay authoritative.
   with their own source turns. A turn is reconciled once, even if two callers curate it.
 - **Derived vault.** `chronicle/daily/<date>.md` and `<folder>/<key>.md` in the llmwiki vault are
   rendered from the records, like the topic, evidence and artifact notes. `rebuild-vault` deletes
-  the vault and writes the same files again.
+  the vault and writes the same files again. A note's current links are written as
+  `[[<canonical key>|<text>]]`, so the engine resolves exactly the note the key names; any other
+  `[[` (in history, beyond the link limit) is escaped as `[\[`. Aliases are a block list,
+  because the engine splits an inline list on commas.
+
+## Linked graph
+
+The graph is llmwiki-harness's own `LinkGraph` over the derived vault, so it is derived and
+rebuildable like the vault itself.
+
+- **Explicit links only.** An edge is a `[[wikilink]]` in the current revision of a compiled note,
+  resolved by canonical key, so every alias spelling (any case, width or punctuation) reaches the
+  same note. Nothing is inferred from similar wording, and superseded revisions link nothing.
+- **Explicit vs derived.** A note's own links are authoritative. Backlinks and two-hop neighbors
+  are derived navigation. Two-hop neighbors follow the engine: the links of a note's links, never
+  backlinks of backlinks.
+- **Scope.** Nodes are compiled notes (`entities`, `concepts`, `comparisons`, `projects`,
+  `queries`). The chronicle, raw captures, topic, evidence and artifact notes share the vault but
+  are unlinked by design: they are never nodes, backlinks or orphans.
+- **Health.** A dead link names a canonical key with no compiled note; an orphan is a compiled
+  note no other compiled note links to. Statistics include the engine's own graph, index and
+  vault counts.
+- **Maintenance.** Reading the graph applies the engine's incremental update first: changed
+  files are re-read, a removed note leaves dead links and no node, and a new note or alias
+  resolves earlier dead links. The engine keeps a link to a removed file as a dead edge to its
+  path, even after the note returns in another folder (a type correction), so Studio has the
+  engine re-read those sources. `graph rebuild` re-reads the whole vault and yields the same
+  graph.
+- **Views.** `/graph` draws the whole graph and lists the same notes, links, dead links and
+  orphans; each note page draws and lists its links, backlinks and two-hop neighbors. The
+  Topic–Artifact map and the topic's current-knowledge map stay separate owner-specific views.
 
 ## Hermes integration
 
