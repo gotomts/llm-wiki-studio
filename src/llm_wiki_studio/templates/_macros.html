@@ -22,3 +22,20 @@
   </p>
 </li>
 {%- endmacro %}
+
+{% macro note_type(t, plural=False) -%}
+{%- if plural -%}
+{{ {"entity": _("Entities"), "concept": _("Concepts"), "comparison": _("Comparisons"), "project": _("Projects"), "query": _("Queries")}[t] }}
+{%- else -%}
+{{ {"entity": _("Entity"), "concept": _("Concept"), "comparison": _("Comparison"), "project": _("Project"), "query": _("Query")}[t] }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro note_links(notes) -%}
+<ul class="plain">{% for n in notes %}<li><a href="/notes/{{ n.id }}">{{ n.current.name }}</a> <span class="kind">{{ note_type(n.current.type) }}</span></li>{% endfor %}</ul>
+{%- endmacro %}
+
+{% macro turn(c) -%}
+<div class="message-text"><strong>{{ _("User") }}:</strong> {{ c.user }}</div>
+<div class="message-text turn-reply"><strong>{{ _("Assistant") }}:</strong> {{ c.assistant }}</div>
+{%- endmacro %}

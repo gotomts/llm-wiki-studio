@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import note_type, turn with context %}
+{% set section = "notes" %}
+{% set current = note.current %}
+{% block title %}{{ current.name }}{% endblock %}
+{% block main %}
+<p class="crumbs"><a href="/notes">{{ _("Compiled notes") }}</a></p>
+<h1>{{ current.name }}</h1>
+<p class="lede"><span class="kind">{{ note_type(current.type) }}</span> {{ current.content }}</p>
+
+<div class="topic-layout">
+  <div class="topic-main">
+    <section class="note-section" aria-labelledby="links-h">
+      <h2 id="links-h">{{ _("Links to") }}</h2>
+      {% if links %}
+      <ul class="plain">
+        {% for l in links %}<li>{% if l.exists %}<a href="/notes/{{ l.key }}">{{ l.name }}</a>{% else %}{{ l.name }} <span class="kind">{{ _("not compiled yet") }}</span>{% endif %}</li>{% endfor %}
+      </ul>
+      {% else %}<p class="quiet">{{ _("This note links to no other note.") }}</p>{% endif %}
+    </section>
+
+    <section class="note-section" aria-labelledby="evidence-h">
+      <h2 id="evidence-h">{{ _("Evidence") }}</h2>
+      <p class="quiet">{{ _("The captured turns the current revision was curated from.") }}</p>
+      <ol class="messages">
+        {% for c in captures if c.id in current.capture_ids %}
+        <li class="message">
+          <p class="message-head"><time datetime="{{ c.source.timestamp.isoformat() }}">{{ c.source.timestamp|when }}</time> <a href="/captures#{{ c.id }}">{{ _("In the chronicle") }}</a></p>
+          {{ turn(c) }}
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    {% if note.history %}
+    <details class="history">
+      <summary>{{ _("Earlier revisions ({n})", n=note.history|length) }}</summary>
+      <ul class="statements">
+        {% for r in note.history|reverse %}
+        <li><strong>{{ r.name }}</strong> <span class="kind">{{ note_type(r.type) }} · {{ _("{start} to {end}", start=r.valid_from|day, end=r.valid_to|day) }}</span><br>{{ r.content }}
+          <span class="via">({% for cid in r.capture_ids %}<a href="/captures#{{ cid }}">{{ _("Source turn {n}", n=loop.index) }}</a>{% if not loop.last %}, {% endif %}{% endfor %})</span></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </div>
+
+  <aside class="topic-side">
+    <section aria-labelledby="state-h">
+      <h2 id="state-h">{{ _("State") }}</h2>
+      <dl class="facts">
+        <dt>{{ _("Type") }}</dt><dd>{{ note_type(current.type) }}</dd>
+        {% if note.aliases %}<dt>{{ _("Also known as") }}</dt><dd>{{ note.aliases|join(", ") }}</dd>{% endif %}
+        <dt>{{ _("Created") }}</dt><dd>{{ note.created_at|when }}</dd>
+        <dt>{{ _("Updated") }}</dt><dd>{{ note.updated_at|when }}</dd>
+        <dt>{{ _("Curated") }}</dt><dd>{{ note.curated_at|when }}</dd>
+        <dt>{{ _("Revisions") }}</dt><dd>{{ note.revisions|length }}</dd>
+      </dl>
+    </section>
+    {% if topics %}
+    <section aria-labelledby="note-topics-h">
+      <h2 id="note-topics-h">{{ _("Topics") }}</h2>
+      <ul class="plain">{% for t in topics %}<li><a href="/topics/{{ t.id }}">{{ t.title }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

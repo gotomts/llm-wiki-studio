@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import note_type with context %}
+{% set section = "notes" %}
+{% block title %}{{ _("Compiled notes") }}{% endblock %}
+{% block main %}
+<h1>{{ _("Compiled notes") }}</h1>
+<p class="lede">{{ _("Atomic notes curated from captured agent turns. Each note keeps its sources and earlier revisions.") }} <a href="/captures">{{ _("Open the chronicle") }}</a></p>
+{% for type, notes in groups %}
+<section aria-labelledby="type-{{ type }}">
+  <h2 id="type-{{ type }}">{{ note_type(type, plural=True) }}</h2>
+  <ul class="topic-list">
+    {% for n in notes %}
+    <li class="topic-entry">
+      <h3><a href="/notes/{{ n.id }}">{{ n.current.name }}</a></h3>
+      <p class="abstract">{{ n.current.content }}</p>
+      <p class="entry-meta">{{ _("Updated {day}.", day=n.updated_at|day) }}{% if n.aliases %} {{ _("Also known as") }}: {{ n.aliases|join(", ") }}{% endif %}</p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<p class="quiet">{{ _("No compiled notes yet. Capture turns with <code>llm-wiki-studio capture</code>, then run <code>llm-wiki-studio curate</code>.") }}</p>
+{% endfor %}
+{% endblock %}

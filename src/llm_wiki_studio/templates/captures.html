@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import turn with context %}
+{% set section = "chronicle" %}
+{% block title %}{{ _("Chronicle") }}{% endblock %}
+{% block main %}
+<p class="crumbs"><a href="/notes">{{ _("Compiled notes") }}</a></p>
+<h1>{{ _("Chronicle") }}</h1>
+<p class="lede">{{ _("Meaningful agent turns, newest first, stored exactly as captured. Curation compiles them into notes.") }}</p>
+<ol class="messages">
+  {% for c in captures %}
+  <li class="message" id="{{ c.id }}">
+    <p class="message-head">
+      <time datetime="{{ c.source.timestamp.isoformat() }}">{{ c.source.timestamp|when }}</time>
+      <span class="kind">{{ _("{source} session {id}", source=c.source.platform, id=c.source.session_id) }}</span>
+      {% if c.topic_id in topics %}<a href="/topics/{{ c.topic_id }}">{{ topics[c.topic_id].title }}</a>{% endif %}
+      {% if c.source.url %}<a href="{{ c.source.url }}" rel="noreferrer">{{ _("Open the source") }}</a>{% endif %}
+    </p>
+    {{ turn(c) }}
+    <p class="entry-meta">
+      {% if c.curated_at %}{{ _("Curated {when}.", when=c.curated_at|when) }}
+      {% for key in c.note_ids if key in notes %}<a href="/notes/{{ key }}">{{ notes[key].current.name }}</a>{% if not loop.last %}, {% endif %}{% else %}{{ _("No notes were compiled from this turn.") }}{% endfor %}
+      {% elif c.curation_error %}{{ _("Curation failed {when}: {error}", when=c.attempted_at|when, error=c.curation_error) }}
+      {% else %}{{ _("Waiting for curation.") }}{% endif %}
+    </p>
+  </li>
+  {% else %}
+  <li class="quiet">{{ _("No turns captured yet.") }}</li>
+  {% endfor %}
+</ol>
+{% endblock %}

@@ -1,4 +1,4 @@
-"""Command line entry point: init, sync, serve, artifact add/list."""
+"""Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import Settings
+from llm_wiki_studio.lifecycle import MAX_BATCH, CurationLimitError, TurnInput
 from llm_wiki_studio.models import SourceRef, SyncRun
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.sync import SyncError
@@ -77,6 +78,21 @@ def _add_artifact(studio: Studio, args: argparse.Namespace) -> None:
     )
 
 
+def _capture(studio: Studio, args: argparse.Namespace) -> None:
+    turn = TurnInput(
+        source=args.source,
+        session_id=args.session_id,
+        turn_id=args.turn_id,
+        user=args.user,
+        assistant=args.assistant,
+        occurred_at=args.at,
+        context=args.context,
+        topic_id=args.topic,
+        url=args.source_url,
+    )
+    print(studio.lifecycle.capture(turn).model_dump_json())
+
+
 def _parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="llm-wiki-studio", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -110,6 +126,20 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
     add.add_argument("--source-url", help="Discord jump URL of the request")
     add.add_argument("--source-type", choices=["hermes", "import", "manual"], default="manual")
     actions.add_parser("list", help="list stored artifacts")
+
+    capture = sub.add_parser("capture", help="capture one agent turn into the chronicle")
+    capture.add_argument("--source", default="hermes", help="system the turn came from")
+    capture.add_argument("--session-id", required=True)
+    capture.add_argument("--turn-id", help="stable id of the turn (default: its content hash)")
+    capture.add_argument("--user", required=True, help="the user's message")
+    capture.add_argument("--assistant", required=True, help="the assistant's reply")
+    capture.add_argument("--at", help="when the turn happened (ISO 8601; default: now)")
+    capture.add_argument("--context", default="primary", help="only primary turns are kept")
+    capture.add_argument("--topic", help="Studio topic id the turn belongs to")
+    capture.add_argument("--source-url", help="https:// link to the turn")
+    curate = sub.add_parser("curate", help="compile pending captured turns into wiki notes")
+    curate.add_argument("--limit", type=int, default=MAX_BATCH, help="turns per run")
+    sub.add_parser("rebuild-vault", help="delete and rebuild the derived llmwiki vault")
     return parser
 
 
@@ -128,6 +158,13 @@ def main(argv: list[str] | None = None) -> int:
             _report(studio.sync())
         elif args.command == "artifact" and args.action == "add":
             _add_artifact(studio, args)
+        elif args.command == "capture":
+            _capture(studio, args)
+        elif args.command == "curate":
+            print(studio.curate(args.limit).model_dump_json())
+        elif args.command == "rebuild-vault":
+            studio.rebuild_vault()
+            print(f"Rebuilt {studio.stock.wiki.vault_path}")
         elif args.command == "artifact":
             for a in studio.stock.artifacts.all():
                 print(f"{a.id}\t{a.current_version}\t{a.title}\t{studio.artifact_url(a.id)}")
@@ -141,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             uvicorn.run(
                 create_app(studio, sync_interval=args.sync_interval), host=args.host, port=args.port
             )
-    except (SyncError, ArtifactError, ValidationError, OSError) as exc:
+    except (SyncError, ArtifactError, CurationLimitError, ValidationError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

@@ -141,12 +141,7 @@ class Stock:
                 )
             self.store.put(topic)
         for evidence in new:
-            self.wiki.write_note(
-                f"evidence.{evidence.id}",
-                evidence.speaker or evidence.role,
-                evidence.text,
-                {"id": evidence.id, "kind": "evidence", "topic": topic_id},
-            )
+            self._project_evidence(evidence)
         self._project(topic)
         return topic_id
 
@@ -218,6 +213,23 @@ class Stock:
             self.store.put(topic)
         self._project(topic)
         return topic
+
+    def project_all(self) -> None:
+        """Project every stock record into the vault again (see `Studio.rebuild_vault`)."""
+        for evidence in self.store.all(Evidence):
+            self._project_evidence(evidence)
+        for topic in self.store.all(Topic):
+            self._project(topic)
+        for artifact in self.artifacts.all():
+            self.artifacts.project(artifact)
+
+    def _project_evidence(self, evidence: Evidence) -> None:
+        self.wiki.write_note(
+            f"evidence.{evidence.id}",
+            evidence.speaker or evidence.role,
+            evidence.text,
+            {"id": evidence.id, "kind": "evidence", "topic": evidence.topic_id},
+        )
 
     def _project(self, topic: Topic) -> None:
         body = "\n".join(

@@ -27,10 +27,13 @@ from llm_wiki_studio.artifacts import (
     ArtifactIntegrityError,
     RegisterResult,
 )
+from llm_wiki_studio.lifecycle import FOLDERS, MAX_BATCH, TurnInput
 from llm_wiki_studio.models import (
     Artifact,
     ArtifactSourceType,
     ArtifactVersion,
+    Capture,
+    CompiledNote,
     SourceRef,
     SyncRun,
     Topic,
@@ -93,6 +96,10 @@ class ArtifactIn(BaseModel):
     source_type: ArtifactSourceType = "hermes"
 
 
+class CurateIn(BaseModel):
+    limit: int = Field(default=MAX_BATCH, ge=1, le=MAX_BATCH)
+
+
 def _same_origin(source: str, request: Request) -> bool:
     """True when Origin/Referer names the address this request was sent to."""
     netloc = urlsplit(source).netloc
@@ -137,6 +144,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     """The Studio app; `sync_interval > 0` runs synchronization in a background thread."""
     stock = studio.stock
     artifacts = stock.artifacts
+    lifecycle = studio.lifecycle
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -226,6 +234,40 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             raise HTTPException(404, "No artifact with this address.")
         return artifact
 
+    def require_note(key: str) -> CompiledNote:
+        note = lifecycle.note(key)
+        if note is None:
+            raise HTTPException(404, "No compiled note with this address.")
+        return note
+
+    def require_capture(capture_id: str) -> Capture:
+        capture = lifecycle.capture_record(capture_id)
+        if capture is None:
+            raise HTTPException(404, "No captured turn with this address.")
+        return capture
+
+    def note_summary(note: CompiledNote) -> dict[str, Any]:
+        current = note.current
+        return {
+            "id": note.id,
+            "type": current.type,
+            "name": current.name,
+            "aliases": note.aliases,
+            "links": current.links,
+            "created_at": note.created_at,
+            "updated_at": note.updated_at,
+            "curated_at": note.curated_at,
+        }
+
+    def note_view(note: CompiledNote) -> dict[str, Any]:
+        captures = lifecycle.captures_of(note)
+        return {
+            "note": note,
+            "links": lifecycle.links(note),
+            "captures": captures,
+            "topics": [t for t in stock.topics() if t.id in {c.topic_id for c in captures}],
+        }
+
     def topic_view(topic: Topic) -> dict[str, Any]:
         return {"topic": topic, "artifacts": stock.artifacts_for(topic)}
 
@@ -264,6 +306,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             "topic.html",
             **topic_view(topic),
             related=stock.related_topics(topic),
+            notes=lifecycle.notes_for_topics({topic.id}),
             source_count=len(evidence),
             topic_map=build_topic_map(topic, evidence),
         )
@@ -284,13 +327,15 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         shown = artifacts.version(key, version or artifact.current_version)
         if shown is None:
             raise HTTPException(404, "This artifact has no such version.")
+        topics = stock.topics_for(artifact)
         return render(
             request,
             "artifact.html",
             artifact=artifact,
             shown=shown,
             versions=list(reversed(artifacts.versions(key))),
-            topics=stock.topics_for(artifact),
+            topics=topics,
+            notes=lifecycle.notes_for_topics({t.id for t in topics}),
             sandbox=FRAME_SANDBOX,
         )
 
@@ -309,6 +354,26 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
                 "content-security-policy": ARTIFACT_CSP,
                 "cache-control": "private, max-age=31536000, immutable",
             },
+        )
+
+    @app.get("/notes", response_class=HTMLResponse)
+    def note_library(request: Request) -> HTMLResponse:
+        notes = lifecycle.notes()
+        groups = [(t, [n for n in notes if n.current.type == t]) for t in FOLDERS]
+        return render(request, "notes.html", groups=[(t, ns) for t, ns in groups if ns])
+
+    @app.get("/notes/{key}", response_class=HTMLResponse)
+    def note_page(request: Request, key: str) -> HTMLResponse:
+        return render(request, "note.html", **note_view(require_note(key)))
+
+    @app.get("/captures", response_class=HTMLResponse)
+    def chronicle(request: Request) -> HTMLResponse:
+        return render(
+            request,
+            "captures.html",
+            captures=lifecycle.captures(),
+            notes={n.id: n for n in lifecycle.notes()},
+            topics={t.id: t for t in stock.topics()},
         )
 
     @app.get("/locale/{code}")
@@ -397,7 +462,37 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     @app.get("/api/topics/{topic_id}")
     def api_topic(topic_id: str) -> Any:
-        return _dump(topic_view(require_topic(topic_id)))
+        topic = require_topic(topic_id)
+        notes = lifecycle.notes_for_topics({topic.id})
+        return _dump({**topic_view(topic), "notes": [note_summary(n) for n in notes]})
+
+    @app.post("/api/captures")
+    def api_capture(turn: TurnInput) -> JSONResponse:
+        result = lifecycle.capture(turn)
+        return JSONResponse(_dump(result), status_code=201 if result.status == "captured" else 200)
+
+    @app.post("/api/curate")
+    def api_curate(body: CurateIn) -> Any:
+        return _dump(studio.curate(body.limit))
+
+    @app.get("/api/captures")
+    def api_captures() -> Any:
+        return _dump(lifecycle.captures())
+
+    @app.get("/api/captures/{capture_id}")
+    def api_capture_record(capture_id: str) -> Any:
+        capture = require_capture(capture_id)
+        notes = [n for key in capture.note_ids if (n := lifecycle.note(key))]
+        return _dump({"capture": capture, "notes": [note_summary(n) for n in notes]})
+
+    @app.get("/api/notes")
+    def api_notes() -> Any:
+        return _dump([note_summary(n) for n in lifecycle.notes()])
+
+    @app.get("/api/notes/{key}")
+    def api_note(key: str) -> Any:
+        view = note_view(require_note(key))
+        return _dump({**view, "topics": [t.id for t in view["topics"]]})
 
     @app.get("/api/search")
     def api_search(q: str) -> Any:

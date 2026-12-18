@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from llm_wiki_studio import cli
 from llm_wiki_studio.config import Settings
-from llm_wiki_studio.models import SyncRun
+from llm_wiki_studio.models import StudioSession, SyncRun
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.web import create_app
 from tests.conftest import FakeHermes
@@ -114,3 +114,87 @@ def test_serve_with_sync_interval_synchronizes_in_the_background(
         while client.get("/api/status").json() is None and time.monotonic() < deadline:
             time.sleep(0.02)
         assert client.get(f"/api/topics/{TOPIC}").status_code == 200
+
+
+# -- compiled wiki lifecycle ---------------------------------------------------
+
+USER = "Which journal mode does the Studio store use, and why does it matter for sync?"
+ASSISTANT = "WAL: the web server, its sync thread and the CLI write concurrently without blocking."
+ENGINE_REPLY = [
+    {"type": "entity", "name": "SQLite", "content": "Studio keeps records in SQLite, in WAL mode."}
+]
+
+
+def capture_args(turn_id: str, user: str = USER, assistant: str = ASSISTANT) -> list[str]:
+    return [
+        "capture",
+        "--session-id",
+        "20261201_090000_cli00001",
+        "--turn-id",
+        turn_id,
+        "--at",
+        "2026-12-01T09:00:00+00:00",
+        "--user",
+        user,
+        "--assistant",
+        assistant,
+    ]
+
+
+def test_capture_then_curate_files_compiled_notes_through_hermes(
+    run: object, studio: Studio, fake_hermes: FakeHermes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_hermes.write([], curation_reply=json.dumps(ENGINE_REPLY))
+    assert run(*capture_args("t1")) == 0  # type: ignore[operator]
+    first = json.loads(capsys.readouterr().out)
+    assert first["status"] == "captured"
+    assert run(*capture_args("t1")) == 0  # type: ignore[operator]
+    assert json.loads(capsys.readouterr().out) == {**first, "status": "duplicate"}
+    assert run(*capture_args("t2", user="ok", assistant="Done.")) == 0  # type: ignore[operator]
+    assert json.loads(capsys.readouterr().out)["reason"] == "trivial"
+
+    assert run("curate") == 0  # type: ignore[operator]
+    assert json.loads(capsys.readouterr().out) == {"curated": 1, "failed": 0, "errors": []}
+    note = studio.lifecycle.note("sqlite")
+    assert note is not None and note.current.capture_ids == [first["id"]]
+    chat = [argv for argv in fake_hermes.calls() if argv[:1] == ["chat"]]
+    assert len(chat) == 1 and USER in fake_hermes.prompt.read_text()
+    assert studio.stock.store.get(StudioSession, "local-curation-1") is not None
+
+
+def test_a_failed_hermes_curation_is_reported_and_kept_pending(
+    run: object,
+    studio: Studio,
+    fake_hermes: FakeHermes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(*capture_args("t1"))  # type: ignore[operator]
+    capsys.readouterr()
+    monkeypatch.setenv("FAKE_HERMES_MODE", "curation-error")
+    assert run("curate") == 0  # type: ignore[operator]
+    out = json.loads(capsys.readouterr().out)
+    assert (out["curated"], out["failed"]) == (0, 1)
+    assert "synthetic provider failure" in out["errors"][0]
+    assert studio.lifecycle.notes() == []
+
+
+def test_rebuild_vault_restores_the_projection(
+    run: object, studio: Studio, fake_hermes: FakeHermes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_hermes.write([], curation_reply=json.dumps(ENGINE_REPLY))
+    run(*capture_args("t1"))  # type: ignore[operator]
+    run("curate")  # type: ignore[operator]
+    note = studio.stock.wiki.vault_path / "entities" / "sqlite.md"
+    text = note.read_text(encoding="utf-8")
+    note.unlink()
+    assert run("rebuild-vault") == 0  # type: ignore[operator]
+    assert note.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "21"])
+def test_curate_refuses_limits_outside_one_to_the_batch_size(
+    run: object, limit: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run("curate", "--limit", limit) == 1  # type: ignore[operator]
+    assert "limit must be between 1 and 20" in capsys.readouterr().err

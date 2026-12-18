@@ -221,9 +221,17 @@ PAGES = (
     "/artifacts/atlas-architecture",
     "/search?q=diagram",
     "/status",
+    "/notes",
+    "/captures",
     "/no-such-page",
 )
-NAV = ('class="brand" href="/">LLM Wiki Studio</a>', ">Topics</a>", ">Artifacts</a>")
+NAV = (
+    'class="brand" href="/">LLM Wiki Studio</a>',
+    ">Topics</a>",
+    ">Artifacts</a>",
+    ">Notes</a>",
+    ">Chronicle</a>",
+)
 # One shell phrase per page and locale; stored content never appears in this table.
 SHELL = {
     "/": ("最近の更新", "Recently updated"),
@@ -234,6 +242,8 @@ SHELL = {
     "/artifacts/atlas-architecture": ("バージョン履歴", "Versions"),
     "/search?q=diagram": ("の検索結果", "Results for"),
     "/status": ("前回の同期", "Last sync"),
+    "/notes": ("まだノートはありません", "No compiled notes yet"),
+    "/captures": ("まだ記録された発言はありません", "No turns captured yet"),
     "/no-such-page": ("見つかりません", "Not found"),
 }
 
@@ -530,3 +540,168 @@ def test_a_message_uid_shared_by_two_sessions_gets_distinct_anchors(
     links = re.findall(rf'href="/topics/{TOPIC}/sources#([^"]+)"', map_list(page))
     assert {source_anchor(r.id) for r in rows} <= set(links)
     assert set(links) <= set(ids)  # every source link lands on a real row
+
+
+# -- compiled wiki lifecycle -----------------------------------------------------
+
+ATLAS_SESSION = "20260101_090000_abc12345"  # the synced Atlas thread's session
+TURN = {
+    "source": "hermes",
+    "session_id": ATLAS_SESSION,
+    "turn_id": "turn-1",
+    "occurred_at": "2026-12-01T09:00:00Z",
+    "user": "Why does the Atlas stock keep every artifact version instead of overwriting?",
+    "assistant": "Because the team rediscovers decisions later; an overwritten diagram loses that.",
+}
+ARTIFACT_POLICY = "Artifacts keep every version; [[Atlas Studio]] links them to topics."
+NOTE_ITEMS = [
+    {"type": "concept", "name": "Artifact versioning", "content": ARTIFACT_POLICY},
+    {"type": "project", "name": "Atlas Studio", "content": "The team's stock of topics and maps."},
+    {"type": "query", "name": "Should old versions expire?", "content": "Open: storage limits."},
+]
+
+
+def compile_notes(studio: Studio, items: list[dict[str, str]] = NOTE_ITEMS) -> None:
+    from llm_wiki_studio.lifecycle import TurnInput
+
+    studio.lifecycle.capture(TurnInput.model_validate(TURN))
+    studio.lifecycle.curate(lambda prompt: json.dumps(items))
+
+
+def test_api_captures_and_curates_turns(client: TestClient, studio: Studio) -> None:
+    created = client.post("/api/captures", json=TURN)
+    assert created.status_code == 201 and created.json()["status"] == "captured"
+    again = client.post("/api/captures", json=TURN)
+    assert again.status_code == 200 and again.json()["status"] == "duplicate"
+    trivial = client.post(
+        "/api/captures", json={**TURN, "turn_id": "t2", "user": "ok", "assistant": "ok"}
+    )
+    assert trivial.json() == {"status": "excluded", "id": None, "reason": "trivial"}
+    assert client.post("/api/captures", json={**TURN, "user": 5}).status_code == 422
+    cross = client.post("/api/curate", json={}, headers={"origin": "https://evil.example"})
+    assert cross.status_code == 403
+    curated = client.post("/api/curate", json={"limit": 5})
+    assert curated.status_code == 200 and curated.json()["curated"] == 1
+
+    captures = client.get("/api/captures").json()
+    assert [c["id"] for c in captures] == [created.json()["id"]]
+    capture = client.get(f"/api/captures/{created.json()['id']}").json()
+    assert capture["capture"]["topic_id"] == TOPIC  # linked through the synced session
+    assert client.get("/api/captures/nope").status_code == 404
+
+
+def test_api_reads_compiled_notes_with_lineage_and_links(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio)
+    listed = client.get("/api/notes").json()
+    assert [(n["id"], n["type"]) for n in listed] == [
+        ("artifact-versioning", "concept"),
+        ("atlas-studio", "project"),
+        ("should-old-versions-expire", "query"),
+    ]
+    view = client.get("/api/notes/artifact-versioning").json()
+    assert view["note"]["revisions"][0]["content"] == ARTIFACT_POLICY
+    assert view["links"] == [{"name": "Atlas Studio", "key": "atlas-studio", "exists": True}]
+    assert [c["source"]["message_uid"] for c in view["captures"]] == ["turn-1"]
+    assert view["topics"] == [TOPIC]
+    assert client.get("/api/notes/missing").status_code == 404
+    topic = client.get(f"/api/topics/{TOPIC}").json()
+    assert [n["id"] for n in topic["notes"]] == [n["id"] for n in listed]
+
+
+CORRECTED = "Artifacts keep every version for a year; [[Atlas Studio]] links them to topics."
+
+
+def corrected(studio: Studio) -> None:
+    from llm_wiki_studio.lifecycle import TurnInput
+
+    compile_notes(studio)
+    later = {
+        **TURN,
+        "turn_id": "turn-2",
+        "occurred_at": "2026-12-02T09:00:00Z",
+        "user": "Correction: we keep artifact versions for one year, then archive them.",
+    }
+    studio.lifecycle.capture(TurnInput.model_validate(later))
+    item = {"type": "concept", "name": "artifact versioning", "content": CORRECTED}
+    studio.lifecycle.curate(lambda prompt: json.dumps([item]))
+
+
+def test_notes_page_lists_compiled_notes_by_type(client: TestClient, studio: Studio) -> None:
+    compile_notes(studio)
+    page = english(client).get("/notes").text
+    for heading in ("Concepts", "Projects", "Queries"):
+        assert f">{heading}<" in page
+    assert '/notes/artifact-versioning"' in page and "Should old versions expire?" in page
+    assert ">Chronicle</a>" in page
+    ja = client.get("/locale/ja", params={"next": "/notes"}).text
+    assert "コンセプト" in ja and "Artifact versioning" in ja
+
+
+def test_note_page_shows_type_aliases_links_evidence_state_and_history(
+    client: TestClient, studio: Studio
+) -> None:
+    corrected(studio)
+    page = unescape(english(client).get("/notes/artifact-versioning").text)
+    assert "Concept" in page
+    assert CORRECTED in page
+    assert "Also known as" in page and "Artifact versioning" in page
+    assert 'href="/notes/atlas-studio"' in page  # outbound wikilink
+    assert "Correction: we keep artifact versions" in page  # evidence of the current revision
+    assert f"/topics/{TOPIC}" in page
+    assert "Earlier revisions (1)" in page and ARTIFACT_POLICY in page
+    assert "Created" in page and "Updated" in page and "Curated" in page
+    capture = studio.lifecycle.captures()[0]
+    assert f'href="/captures#{capture.id}"' in page
+
+
+def test_chronicle_page_shows_captured_turns_and_their_curation(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio)
+    page = unescape(english(client).get("/captures").text)
+    assert TURN["user"] in page and TURN["assistant"] in page
+    assert ATLAS_SESSION in page
+    assert "Curated" in page and 'href="/notes/atlas-studio"' in page
+
+
+def test_topic_and_artifact_pages_link_their_compiled_notes(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio)
+    topic = english(client).get(f"/topics/{TOPIC}").text
+    assert "Compiled notes" in topic and 'href="/notes/artifact-versioning"' in topic
+    artifact = client.get("/artifacts/atlas-architecture").text
+    assert 'href="/notes/atlas-studio"' in artifact
+    assert "Visual artifacts" in topic  # the existing projections stay
+
+
+def test_compiled_note_pages_keep_stored_text_exact_in_both_locales(
+    client: TestClient, studio: Studio
+) -> None:
+    compile_notes(studio, [{"type": "concept", "name": "保存は版ごと", "content": EXACT + " ok"}])
+    for locale in ("ja", "en"):
+        client.cookies.set(LOCALE_COOKIE, locale)
+        page = unescape(client.get("/notes/保存は版ごと").text)
+        assert EXACT in page and TURN["user"] in page
+        assert '<html lang="' + locale + '">' in page
+    assert client.get("/notes/missing").status_code == 404
+
+
+def test_chronicle_shows_failed_curation_with_its_last_attempt(
+    client: TestClient, studio: Studio
+) -> None:
+    from llm_wiki_studio.lifecycle import TurnInput
+
+    studio.lifecycle.capture(TurnInput.model_validate(TURN))
+
+    def broken(prompt: str) -> str:
+        raise RuntimeError("model unavailable")
+
+    studio.lifecycle.curate(broken)
+    page = english(client).get("/captures").text
+    assert re.search(r"Curation failed \d{4}-\d\d-\d\d \d\d:\d\d UTC: model unavailable", page)
+    assert "Waiting for curation" not in page
+    api = client.get("/api/captures").json()[0]
+    assert api["attempted_at"] and api["curation_error"] == "model unavailable"
