@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from llm_wiki_studio import diagrams
 from llm_wiki_studio.memory import CorrectionError
@@ -30,6 +33,16 @@ class CorrectionIn(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
+def _host_allowed(host: str | None, allowed: tuple[str, ...]) -> bool:
+    """Same matching as TrustedHostMiddleware: exact names or `*.suffix` wildcards."""
+    if not host:
+        return False
+    return any(
+        host == pattern or (pattern.startswith("*.") and host.endswith(pattern[1:]))
+        for pattern in allowed
+    )
+
+
 def _dump(value: Any) -> Any:
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
@@ -45,6 +58,22 @@ def _dump(value: Any) -> Any:
 def create_app(studio: Studio) -> FastAPI:
     app = FastAPI(title="LLM Wiki Studio", docs_url=None, redoc_url=None)
     memory = studio.memory
+    allowed = studio.settings.allowed_hosts
+
+    @app.middleware("http")
+    async def reject_cross_origin_writes(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # Any page open in the owner's browser could otherwise POST to the local Studio and
+        # make Hermes act. Browsers send Origin (or Referer) on cross-site form posts.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            source = request.headers.get("origin") or request.headers.get("referer")
+            if source and not _host_allowed(urlsplit(source).hostname, allowed):
+                return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
+        return await call_next(request)
+
+    # Added last so it runs first: refuses DNS-rebinding requests for unknown host names.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed))
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> Response:

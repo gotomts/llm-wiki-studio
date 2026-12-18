@@ -11,6 +11,8 @@ from pathlib import Path
 from llm_wiki_studio.hermes import resolve_hermes_home
 
 PREFIX = "LLM_WIKI_STUDIO_"
+# Loopback plus Tailscale MagicDNS names; anything else is refused (DNS rebinding, CSRF).
+DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "*.ts.net")
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,7 @@ class Settings:
     discord_guild_id: str | None = None
     host: str = "127.0.0.1"
     port: int = 8765
+    allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -38,4 +41,9 @@ class Settings:
             discord_guild_id=env.get(PREFIX + "DISCORD_GUILD_ID") or None,
             host=get("HOST", "127.0.0.1"),
             port=int(get("PORT", "8765")),
+            allowed_hosts=tuple(
+                h.strip()
+                for h in get("ALLOWED_HOSTS", ",".join(DEFAULT_ALLOWED_HOSTS)).split(",")
+                if h.strip()
+            ),
         )

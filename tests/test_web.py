@@ -32,6 +32,7 @@ def studio(tmp_path: Path, argv_file: Path) -> Studio:
         hermes_command=(sys.executable, str(FAKE)),
         hermes_home=tmp_path / "hermes-home",
         hermes_timeout=10,
+        allowed_hosts=("testserver", "127.0.0.1", "localhost", "*.ts.net"),
     )
     studio = Studio(settings)
     studio.memory.ingest(parse_export(FIXTURES / "hermes_export.jsonl"))
@@ -193,6 +194,36 @@ def test_overview_api_contract(client: TestClient) -> None:
         "questions": 0,
     }
     assert data["topics"][0]["topic"]["id"] == TOPIC
+
+
+def test_cross_origin_posts_are_rejected_before_hermes_runs(
+    client: TestClient, argv_file: Path
+) -> None:
+    form = client.post(
+        "/ask", data={"question": "run something"}, headers={"Origin": "https://evil.example"}
+    )
+    api = client.post(
+        "/api/questions",
+        json={"question": "run something"},
+        headers={"Referer": "https://evil.example/page"},
+    )
+
+    assert form.status_code == 403
+    assert api.status_code == 403
+    assert not argv_file.exists()  # Hermes was never invoked
+
+
+def test_same_origin_and_tailnet_origins_are_allowed(client: TestClient) -> None:
+    for origin in ("http://testserver", "https://studio-host.example-tailnet.ts.net"):
+        response = client.post(
+            "/ask", data={"question": "hello"}, headers={"Origin": origin}, follow_redirects=False
+        )
+        assert response.status_code == 303, origin
+
+
+def test_unknown_host_header_is_rejected(client: TestClient) -> None:
+    # Blocks DNS-rebinding reads of private memory through an attacker-controlled name.
+    assert client.get("/api/overview", headers={"Host": "rebind.evil.example"}).status_code == 400
 
 
 @pytest.mark.parametrize("path", ["/", f"/topics/{TOPIC}"])
