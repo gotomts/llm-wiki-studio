@@ -262,8 +262,7 @@ class Stock:
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Topics and artifacts matching the query; a conversation match surfaces its topic."""
-        hits: list[SearchHit] = []
-        seen: set[str] = set()
+        hits: dict[str, SearchHit] = {}  # keeps first-ranked order
         for name in self.wiki.search(query, top_k=limit * 3):
             kind, _, record_id = name.partition(".")
             hit: SearchHit | None = None
@@ -277,10 +276,11 @@ class Stock:
             if hit is None:
                 continue
             key = f"{hit.kind}:{hit.topic.id if hit.topic else record_id}"
-            if key not in seen:
-                seen.add(key)
-                hits.append(hit)
-        return hits[:limit]
+            if key not in hits:
+                hits[key] = hit
+            elif hit.via == "stock":  # the curated topic itself matched, not only a message
+                hits[key].via = "stock"
+        return list(hits.values())[:limit]
 
     def recent(self, limit: int = 8) -> list[RecentItem]:
         items = [RecentItem(at=t.updated_at, topic=t) for t in self.topics()] + [

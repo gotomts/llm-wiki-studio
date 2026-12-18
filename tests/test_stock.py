@@ -1,3 +1,5 @@
+import pytest
+
 from llm_wiki_studio.artifacts import ArtifactInput
 from llm_wiki_studio.models import SourceRef
 from llm_wiki_studio.studio import Studio
@@ -39,6 +41,17 @@ def test_a_phrase_from_the_conversation_finds_the_durable_topic(
 ) -> None:
     studio.sync()
     assert kinds(studio, "marmalade-ledger") == [("topic", TOPIC, "conversation")]
+
+
+def test_a_curated_match_wins_over_a_conversation_match(
+    studio: Studio, fake_hermes: FakeHermes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio.sync()
+    evidence = studio.stock.evidence(TOPIC)[0]
+    # The keyword index may rank a raw message above the topic's own note.
+    ranked = [f"evidence.{evidence.id}", f"topic.{TOPIC}"]
+    monkeypatch.setattr(studio.stock.wiki, "search", lambda query, top_k: ranked)
+    assert kinds(studio, "Atlas Studio") == [("topic", TOPIC, "stock")]
 
 
 def test_cjk_phrases_are_found(studio: Studio, fake_hermes: FakeHermes) -> None:
