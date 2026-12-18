@@ -17,6 +17,10 @@ dependencies = [
 llm-wiki-studio = "llm_wiki_studio.cli:main"
 
 [dependency-groups]
+audit = [
+    "pip-audit==2.10.1",
+    "pip-licenses==6.0.2",
+]
 dev = [
     "httpx>=0.27",
     "mypy>=1.11",
