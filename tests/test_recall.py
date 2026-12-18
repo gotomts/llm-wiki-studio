@@ -207,6 +207,36 @@ def test_superseded_content_is_excluded_unless_history_is_requested(
     assert all(r.valid_to is not None for r in sqlite.history)
 
 
+def test_a_former_note_name_matches_only_when_history_is_requested(studio: Studio) -> None:
+    # Full-width and ASCII spellings share one canonical key, so the second turn renames
+    # the note. The full-width spelling survives only as the superseded revision's name.
+    old, new = "ＱＵＯＫＫＡ Store", "Quokka Store"
+    curate(
+        studio, "r1", [item("concept", old, "The archive keeps every capture.")], NOW - timedelta(2)
+    )
+    curate(
+        studio,
+        "r2",
+        [item("concept", new, "The archive now compresses captures.")],
+        NOW - timedelta(1),
+    )
+    note = studio.lifecycle.note("quokka-store")
+    assert note is not None and note.current.name == new
+    assert [r.name for r in note.history] == [old]
+    former = "ＱＵＯＫＫＡ"
+    assert studio.recall.retrieve(q(former)).results == []
+    found = studio.recall.retrieve(q(former, include_history=True))
+    assert keys(found) == ["quokka-store"]
+    hit = found.results[0]
+    assert (hit.title, hit.snippet) == (new, "The archive now compresses captures.")
+    assert [(r.name, r.valid_to is not None) for r in hit.history] == [(old, True)]
+    ctx = studio.recall.context(
+        ContextQuery(query=former, include_history=True, token_budget=1000), record=False
+    )
+    current, _, history = ctx.context.partition("Superseded, not current:")
+    assert former not in current and old in history
+
+
 def test_a_stale_engine_vault_never_decides_recall(studio: Studio, ids: dict[str, str]) -> None:
     vault = studio.stock.wiki.vault_path
     # A legacy projection: a note with no record, and a stale copy in an old folder.

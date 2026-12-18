@@ -186,7 +186,8 @@ class _Authority:
         """The note matches the query in its current text (or, if asked, its history)."""
         current = note.current
         return self._matches(current.name, current.content) or (
-            self.history and self._matches(*(r.content for r in note.history))
+            # The vault's history lists each superseded revision's name and text.
+            self.history and self._matches(*(f"{r.name}\n{r.content}" for r in note.history))
         )
 
     def _reachable(self) -> set[str]:
@@ -278,7 +279,7 @@ def _entry(hit: RecallHit, text: str) -> str:
     if hit.history:
         lines.append(HISTORY_MARK)
         lines += [
-            f"- ({r.valid_from:%Y-%m-%d} to {r.valid_to:%Y-%m-%d}) {r.content}"
+            f"- ({r.valid_from:%Y-%m-%d} to {r.valid_to:%Y-%m-%d}) {r.name}: {r.content}"
             for r in hit.history
             if r.valid_to
         ]
