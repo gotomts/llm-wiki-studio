@@ -209,9 +209,11 @@ class Conflicts:
         for other in self.store.all(Conflict):
             if other.id != conflict.id and other.status == "open" and other.note_id == note.id:
                 self.store.put(other.model_copy(update={"status": "stale", "resolved_at": now}))
-        if capture.curated_at is None:  # the correction is this turn's curation
-            ids = list(dict.fromkeys([*capture.note_ids, note.id]))
-            self.store.put(
-                capture.model_copy(update={"curated_at": now, "attempted_at": now, "note_ids": ids})
-            )
+        # The correction is this turn's curation; a turn may correct several notes.
+        latest = self.store.get(Capture, capture.id) or capture
+        ids = list(dict.fromkeys([*latest.note_ids, note.id]))
+        update: dict[str, object] = {"note_ids": ids}
+        if latest.curated_at is None:
+            update |= {"curated_at": now, "attempted_at": now}
+        self.store.put(latest.model_copy(update=update))
         return updated

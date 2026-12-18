@@ -251,6 +251,41 @@ def test_authorized_correction_supersedes_with_history_and_provenance(
     assert "DuckDB files" in recalled.context and recalled.conflicts == []
 
 
+def test_a_correction_spanning_notes_links_its_turn_to_every_corrected_note(
+    settings: Settings,
+) -> None:
+    memory = service(settings)
+    memory.capture(turn(DECISION_USER, turn_id="t-decision"))
+    backups = {"type": "concept", "name": "Atlas backups", "content": "Backups go to SQLite dumps."}
+    assert memory.studio.lifecycle.curate(lambda p: json.dumps([STORE_ITEM, backups])).curated == 1
+    store = memory.studio.lifecycle.note("atlas-record-store")
+    dumps = memory.studio.lifecycle.note("atlas-backups")
+    assert store is not None and dumps is not None
+    captured = memory.capture(
+        turn(
+            "No, that is outdated: Atlas now uses DuckDB files and Parquet backups, not SQLite.",
+            "Understood. That contradicts two stored notes, so I will ask before changing them.",
+            turn_id="t-fix",
+            contradicts=[
+                {
+                    "note": "atlas-record-store",
+                    "revision": store.current.id,
+                    "statement": "DuckDB.",
+                },
+                {"note": "atlas-backups", "revision": dumps.current.id, "statement": "Parquet."},
+            ],
+        )
+    )
+    for conflict, note in zip(captured.conflicts, (store, dumps), strict=True):
+        assert conflict.id is not None
+        memory.correct(
+            CorrectInput(conflict_id=conflict.id, revision=note.current.id, authorized=True)
+        )
+    capture = memory.studio.lifecycle.capture_record(str(captured.id))
+    assert capture is not None
+    assert sorted(capture.note_ids) == ["atlas-backups", "atlas-record-store"]
+
+
 def test_correction_requires_explicit_authorization() -> None:
     with pytest.raises(ValidationError):
         CorrectInput.model_validate({"conflict_id": "c", "revision": "r", "authorized": False})
