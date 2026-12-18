@@ -366,6 +366,7 @@ JA: dict[str, str] = {
     "Authority defect": "正本の欠陥",
     "Missing": "なし",
     "Refreshed on the next recall": "次回の想起で更新",
+    "Built on the next recall": "次回の想起で構築",
     "Unknown until the authority is repaired": "正本を修復するまで不明",
     "Disabled": "無効",
     "Overall": "全体",

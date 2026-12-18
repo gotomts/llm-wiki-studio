@@ -37,6 +37,10 @@ runs on the same computer as Hermes, without authentication, listening on loopba
   fused deterministically, rank current compiled notes and chronicle days with their strategies,
   scores, memory strength and Studio provenance, and assemble them into a context block that
   never exceeds a requested token budget. See [Retrieval and recall](#retrieval-and-recall).
+- **Measures and protects the baseline.** A synthetic benchmark compares recall disabled and
+  enabled; health separates authoritative defects from derived drift; a deterministic backup
+  restores the authority into a clean directory; one command rebuilds every derived file. See
+  [Evaluation, health and recovery](#evaluation-health-and-recovery).
 
 ## Quickstart
 
@@ -70,6 +74,11 @@ The CLI behind those targets:
 | `llm-wiki-studio graph health` | Print compiled notes, links, dead links, orphans and statistics as JSON |
 | `llm-wiki-studio retrieve QUERY [--strategy S]... [--top-k N] [--days-back D] [--history]` | Rank current notes and chronicle days for a query; prints results with `via`, score, strength and provenance as JSON |
 | `llm-wiki-studio recall QUERY [...] [--budget TOKENS]` | The same results assembled into a context block within the token budget, as JSON |
+| `llm-wiki-studio health` | Authority defects and derived drift as JSON; exits 1 unless healthy |
+| `llm-wiki-studio recover` | Delete and rebuild the derived vault, index and graph from the authority; refused while the authority has defects |
+| `llm-wiki-studio backup FILE` | Write a deterministic, verifiable archive of the authority; never overwrites `FILE` |
+| `llm-wiki-studio restore FILE --into DIR` | Verify an archive, restore it into a new or empty `DIR`, then recover its derived state |
+| `llm-wiki-studio benchmark [--output FILE]` | Run the synthetic benchmark in a throwaway directory; JSON result, exits 1 if a check fails |
 
 The same registration is available over HTTP: `POST /api/artifacts` with a JSON body
 `{"key", "title", "description", "html", "topic_ids", "source", "source_type"}`. Capture and
@@ -80,7 +89,8 @@ back with `GET /api/captures[/{id}]` and `GET /api/notes[/{key}]`. The link grap
 `GET /api/notes/{key}/graph` (explicit links, backlinks and two-hop neighbors); `POST
 /api/graph/update` and `POST /api/graph/rebuild` maintain it. Retrieval is `POST /api/retrieve`
 with `{"query", "strategies", "top_k", "days_back", "include_history"}`, and recall is `POST
-/api/recall` with the same fields plus `"token_budget"`.
+/api/recall` with the same fields plus `"token_budget"`. `GET /api/health` and `GET /api/benchmark`
+return the health report and a fresh benchmark result.
 
 ### Configuration
 
@@ -238,6 +248,124 @@ more than one strategy finds something. No semantic or vector strategy exists in
 - **Diagnostics.** `/recall` shows the query tokens, strategies, fused results, provenance and
   the exact context block in Japanese or English. It never records recall, and neither does the home
   search of topics and artifacts, which is otherwise unchanged.
+
+## Evaluation, health and recovery
+
+### Baseline capability set
+
+The baseline this repository proves is exactly: capture of meaningful agent turns into a
+chronicle; curation through llmwiki-harness into compiled notes (entity, concept, comparison,
+project, query) with aliases, explicit wikilinks, source turns and revision history; owner-authorized
+corrections through conflicts; keyword, graph and temporal retrieval fused with RRF and checked
+against the records; token-budget recall with a source marker per entry; the Hermes memory
+protocol over MCP; versioned HTML artifacts; health, backup, restore and recovery. It has no
+semantic or vector retrieval, no multi-user access control and no model-judged answer quality.
+
+### Authority and projections
+
+| Authoritative (backed up, restored, never rebuilt) | Derived (rebuilt by `recover`, never backed up) |
+| --- | --- |
+| Every record in `studio.db`: captures, compiled notes with all revisions, conflicts, topics, evidence, artifacts and artifact versions, sync and session bookkeeping | `vault/`: the Markdown projection of the records |
+| `artifacts/<key>/v<n>.html`: the stored HTML of every artifact version | `vault/.llmwiki/`: the engine's index state, link graph and memory-strength table |
+| | Studio HTML pages and SVG drawings, rendered per request |
+
+### Benchmark
+
+`fixtures/benchmark_corpus.json` (in the package) is a synthetic project: 12 turns that state
+decisions, entities, a project, wikilinks, an alias, a date that later changes, an
+owner-authorized correction, an open conflict and a chronicle-only turn, plus 8 keyword-style
+questions. Each question names the claims its context should hold (with the turn each was stated
+in), the superseded statements that must not appear as current, the open conflicts recall should
+surface and a token budget. No question contains its own answer.
+
+`llm-wiki-studio benchmark` builds the corpus in a throwaway directory through the production
+capture, curation and correction paths, then answers every question twice: with Wiki recall
+**disabled** the agent gets no context at all; **enabled** it gets the memory protocol's `recall`
+(all strategies, run without recording memory strength, so reruns rank identically). Nothing is
+generated or judged. Every metric is measured from the context text against the records:
+
+| Metric | Measured as |
+| --- | --- |
+| Retrieval coverage | Expected claims found in the current text of an entry whose verified source cites the turn the claim came from |
+| Provenance coverage | Context entries whose `Source:` marker names an existing current revision and existing captured turns of it |
+| Stale exclusion | Superseded statements absent from every entry's current text (history marked "Superseded, not current" does not count) |
+| Conflict detection | Expected open conflicts returned with the recall |
+| Token budget compliance | Contexts whose measured tokens do not exceed their budget |
+
+Measured on this corpus: retrieval coverage 0% disabled, 100% enabled (8 of 8 claims);
+provenance coverage 100% enabled (25 of 25 entries, none disabled); stale exclusion 100% in both;
+conflict detection 0% disabled, 100% enabled; token budget compliance 100% in both. The JSON
+result carries the corpus hash, every context with its hash, and a result hash that is identical
+across runs. `/benchmark` shows the same result; these numbers describe this synthetic corpus
+only, not answer quality or other data.
+
+### Health
+
+`llm-wiki-studio health`, `GET /api/health` and the Health page report the authority and the
+derived state apart. Authority defects (unreadable records, references to missing records,
+artifact versions out of sequence, stored HTML missing or not matching its hash) can only be
+repaired by restoring a backup. Derived drift (the vault missing, or its files not matching a
+fresh projection of the records into a temporary directory; link graph edges not matching the
+records' current links) is repaired by `recover`. The index is reported as `missing` or `pending`
+(refreshed on the next recall), the engine cache as disabled, and memory strength as counts.
+Checking writes nothing and reports counts, states and hashes only, never stored text, names
+or ids.
+
+### Backup and restore
+
+1. `llm-wiki-studio backup /secure/place/studio-YYYYMMDD.tar` writes an uncompressed tar of
+   `manifest.json`, `records/<kind>.jsonl` (each record exactly as stored, in store order) and
+   `artifacts/<key>/v<n>.html`, with fixed member metadata. The same authority yields the same
+   bytes. It refuses an existing file, and refuses to back up stored HTML that no longer matches
+   its hash. The archive holds the whole private stock: keep it like the data directory, never
+   in this repository.
+2. `llm-wiki-studio restore FILE --into NEW_DIR` reads and verifies the whole archive before
+   writing anything: regular files with expected names only (no links, absolute paths or `..`),
+   format version 1, contents reproducing every manifest count and SHA-256, records passing their
+   schema, artifact files matching their version records. `NEW_DIR` must be new or empty; Studio
+   never merges into existing state or overwrites it. The copy is staged next to `NEW_DIR`,
+   verified again, moved into place, and its derived state rebuilt.
+3. Point `LLM_WIKI_STUDIO_DATA_DIR` at `NEW_DIR`. To replace a damaged directory, move it aside
+   yourself first; restore never deletes it.
+
+### Recovery of derived state
+
+`llm-wiki-studio recover` checks health first and refuses while the authority has defects. It
+then deletes the whole `vault/` (projection, index state, link graph and memory strength),
+projects the records into a fresh vault, rebuilds the link graph and the index, and prints health
+before and after. Search, recall and graph results afterwards equal those before the deletion;
+records and artifact bytes are untouched. Memory strength starts again from nothing, as it is
+derived metadata. `rebuild-vault` and `graph rebuild` remain as narrower steps.
+
+### Operational limits
+
+- One owner, one machine: SQLite in WAL mode, full scans per record kind, and a full re-index
+  per home search. All of it is tested at synthetic scale only.
+- Retrieval matches query tokens as substrings with no stop words: keyword-style queries work as
+  measured; long natural-language questions match more loosely.
+- The temporal strategy counts days from the current clock; the corpus is dated 2025, outside
+  every window, so the benchmark does not exercise it.
+- Restore reads an archive into memory (at most 1 GiB per member). Backups are full, not
+  incremental, and not encrypted.
+- The health index check reads the modification time of llmwiki-harness 0.6's
+  `.llmwiki/index_state.json`; another engine version may move it.
+
+### Private-stock acceptance
+
+Run once against the exact merged runtime, by the stock's owner, on the owner's machine, with
+nothing copied into the repository:
+
+1. `llm-wiki-studio health` on the live data directory: expect `ok`, or only derived drift.
+2. `llm-wiki-studio backup` to a private location outside the repository, then
+   `llm-wiki-studio restore FILE --into <new private directory>`; the printed manifest SHA-256
+   must equal the backup's.
+3. With `LLM_WIKI_STUDIO_DATA_DIR` set to the restored copy: `health` reports `ok`. Run
+   `graph health` and `recall` once for each of a few owner queries, keeping the output
+   privately; delete the copy's `vault/`, run `recover`, run the same commands once more and
+   compare: the outputs must be identical.
+4. `llm-wiki-studio benchmark` passes every check.
+5. Delete the restored copy and the archive if they are not kept as backups. Record only
+   pass/fail and hashes, never content.
 
 ## Hermes integration
 
