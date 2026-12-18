@@ -370,13 +370,13 @@ class Lifecycle:
                 self.store.put(latest.model_copy(update=update))
 
     def _reconcile(self, capture: Capture, items: list[Extracted]) -> bool:
-        """File the items of one capture; False if another caller curated it meanwhile."""
+        """File the items of one capture; False if curated or held meanwhile."""
         now, at = utcnow(), _at(capture)
         notes: list[CompiledNote] = []
         with self.store.transaction():
             latest = self.store.get(Capture, capture.id)
-            if latest is None or latest.curated_at is not None:
-                return False
+            if latest is None or latest.curated_at is not None or capture.id in self.held():
+                return False  # curated, or flagged as a contradiction, since the run began
             for item in items:
                 revision = NoteRevision(
                     id=stable_id("rev", item.key, capture.id),
@@ -503,8 +503,12 @@ class Lifecycle:
         return [n for n in self.notes() if any(ids & set(r.capture_ids) for r in n.revisions)]
 
     def held(self) -> set[str]:
-        """Captured turns waiting for the owner to authorize or outdate a correction."""
-        return {c.capture_id for c in self.store.all(Conflict) if c.status == "open"}
+        """Captured turns that contradicted a note: only an authorized correction files them.
+
+        A stale conflict keeps its turn held too; claiming it again against the current
+        revision opens a new conflict for the owner to decide.
+        """
+        return {c.capture_id for c in self.store.all(Conflict) if c.status in ("open", "stale")}
 
     def capture_record(self, capture_id: str) -> Capture | None:
         return self.store.get(Capture, capture_id)

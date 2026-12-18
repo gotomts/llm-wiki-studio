@@ -278,9 +278,83 @@ def test_stale_or_wrong_authorization_fails_and_changes_nothing(settings: Settin
     assert note is not None and note.current.content == "DuckDB files."
     stats = memory.stats().conflicts
     assert (stats.open, stats.applied, stats.stale) == (0, 1, 1)
-    # A stale conflict releases its turn to ordinary curation.
-    held = memory.studio.lifecycle.capture_record(str(second.id))
-    assert held is not None and held.curated_at is None
+
+
+def test_a_stale_conflict_keeps_its_turn_held_until_an_authorized_correction(
+    settings: Settings,
+) -> None:
+    revision = compile_decision(settings)
+    [a] = service(settings).capture(correction_turn(revision, "DuckDB files.", "t-a")).conflicts
+    stale = service(settings).capture(correction_turn(revision, "Parquet files.", "t-b"))
+    memory = service(settings)
+    assert a.id is not None
+    current = memory.correct(CorrectInput(conflict_id=a.id, revision=revision, authorized=True))
+    assert memory.stats().conflicts.stale == 1
+    # Ordinary curation never files the stale turn, whatever the curator extracts.
+    parquet = {**STORE_ITEM, "content": "Parquet files."}
+    assert memory.studio.lifecycle.curate(lambda p: json.dumps([parquet])).curated == 0
+    note = memory.studio.lifecycle.note("atlas-record-store")
+    assert note is not None and note.current.content == "DuckDB files."
+    assert memory.stats().captures.held == 1
+    # Claiming again against the exact current revision opens a new conflict ...
+    again = service(settings).capture(correction_turn(current.revision, "Parquet files.", "t-b"))
+    assert again.status == "duplicate" and again.id == stale.id
+    [reopened] = again.conflicts
+    assert reopened.status == "open" and reopened.id not in (a.id, stale.conflicts[0].id)
+    assert memory.studio.lifecycle.curate(lambda p: json.dumps([parquet])).curated == 0
+    # ... and only the owner's authorized correction advances it.
+    assert reopened.id is not None
+    memory.correct(
+        CorrectInput(conflict_id=reopened.id, revision=current.revision, authorized=True)
+    )
+    note = memory.studio.lifecycle.note("atlas-record-store")
+    assert note is not None and note.current.content == "Parquet files."
+    assert [r.content for r in note.history] == [STORE_ITEM["content"], "DuckDB files."]
+    assert memory.stats().captures.held == 0
+
+
+def test_a_contradicting_turn_is_never_curatable_before_its_conflict_exists(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    revision = compile_decision(settings)
+    memory = service(settings)
+    other = service(settings)  # another process curating concurrently
+    duckdb = {**STORE_ITEM, "content": "DuckDB files."}
+    insert = memory.studio.stock.store.insert_if_absent
+
+    def insert_then_interleave(record: Any) -> bool:
+        inserted = insert(record)
+        other.studio.lifecycle.curate(lambda p: json.dumps([duckdb]))
+        return inserted
+
+    monkeypatch.setattr(memory.studio.stock.store, "insert_if_absent", insert_then_interleave)
+    result = memory.capture(correction_turn(revision, "DuckDB files."))
+    assert [c.status for c in result.conflicts] == ["open"]
+    note = other.studio.lifecycle.note("atlas-record-store")
+    assert note is not None and note.current.id == revision and note.history == []
+    capture = other.studio.lifecycle.capture_record(str(result.id))
+    assert capture is not None and capture.curated_at is None
+
+
+def test_curation_rechecks_conflicts_raised_while_it_runs(settings: Settings) -> None:
+    revision = compile_decision(settings)
+    plain = turn(
+        "No, that is outdated: Atlas now stores its records in DuckDB files, not SQLite.",
+        "Understood. That contradicts the stored decision, so I will ask before changing it.",
+        turn_id="t-fix",
+    )
+    assert service(settings).capture(plain).status == "captured"
+    duckdb = {**STORE_ITEM, "content": "DuckDB files."}
+
+    def curator_meanwhile_the_agent_flags_the_turn(prompt: str) -> str:
+        flagged = service(settings).capture(correction_turn(revision, "DuckDB files."))
+        assert [c.status for c in flagged.conflicts] == ["open"]
+        return json.dumps([duckdb])
+
+    run = service(settings).studio.lifecycle.curate(curator_meanwhile_the_agent_flags_the_turn)
+    assert run.curated == 0
+    note = service(settings).studio.lifecycle.note("atlas-record-store")
+    assert note is not None and note.current.id == revision and note.history == []
 
 
 # -- stats ----------------------------------------------------------------------------

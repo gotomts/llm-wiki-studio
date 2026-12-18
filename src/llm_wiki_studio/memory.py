@@ -164,12 +164,14 @@ class MemoryService:
         return RecallOutput(**found.model_dump(), conflicts=open_)
 
     def capture(self, turn: CaptureInput) -> CaptureOutput:
-        result = self.studio.lifecycle.capture(
-            TurnInput(**turn.model_dump(exclude={"contradicts"}))
-        )
-        conflicts = []
-        if result.id is not None and turn.contradicts:
-            conflicts = self.conflicts.claim(result.id, turn.contradicts)
+        """Store the turn and its contradictions atomically: never curatable in between."""
+        with self.studio.stock.store.transaction():
+            result = self.studio.lifecycle.capture(
+                TurnInput(**turn.model_dump(exclude={"contradicts"}))
+            )
+            conflicts = []
+            if result.id is not None and turn.contradicts:
+                conflicts = self.conflicts.claim(result.id, turn.contradicts)
         return CaptureOutput(**result.model_dump(), conflicts=conflicts)
 
     def curate(self, request: CurateInput) -> CurateOutput:
