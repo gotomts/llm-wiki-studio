@@ -205,6 +205,28 @@ class CompiledNote(Stored):
         return list(dict.fromkeys(r.name for r in self.revisions if r.name != title))
 
 
+ConflictStatus = Literal["open", "applied", "stale"]
+
+
+class Conflict(Stored):
+    """Newer owner input that contradicts a note's current revision.
+
+    The turn stating it stays held from curation while the conflict is open, so the note
+    is superseded only by an authorized correction naming this conflict and revision.
+    """
+
+    kind: ClassVar[str] = "conflict"
+
+    note_id: str
+    revision_id: str  # the revision the owner input contradicts
+    capture_id: str  # the owner's turn
+    proposed: str
+    status: ConflictStatus = "open"
+    created_at: datetime
+    resolved_at: datetime | None = None
+    applied_revision_id: str | None = None
+
+
 class SyncCursor(Stored):
     """What sync last saw of one Hermes session. `id` is the Hermes session id."""
 

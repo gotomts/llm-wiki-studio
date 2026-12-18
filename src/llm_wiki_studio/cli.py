@@ -1,10 +1,12 @@
-"""Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph."""
+"""Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
+retrieve, recall and the agent memory MCP server."""
 
 from __future__ import annotations
 
 import argparse
 import ipaddress
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -12,7 +14,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
-from llm_wiki_studio.config import Settings
+from llm_wiki_studio.config import PREFIX, Settings
 from llm_wiki_studio.lifecycle import MAX_BATCH, CurationLimitError, TurnInput
 from llm_wiki_studio.models import SourceRef, SyncRun
 from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
@@ -167,6 +169,10 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         )
         if name == "recall":
             command.add_argument("--budget", type=int, default=1000, help="token budget")
+    sub.add_parser(
+        "mcp",
+        help="serve the agent memory tools over MCP stdio (needs LLM_WIKI_STUDIO_DATA_DIR)",
+    )
     return parser
 
 
@@ -188,6 +194,10 @@ def _recall(studio: Studio, args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     settings = Settings.from_env()
     args = _parser(settings).parse_args(argv)
+    if args.command == "mcp" and not os.environ.get(PREFIX + "DATA_DIR"):
+        # An agent starts the server from any directory: never guess where the data lives.
+        print(f"error: the mcp server needs {PREFIX}DATA_DIR set explicitly", file=sys.stderr)
+        return 2
     studio = Studio(settings)
     try:
         if args.command == "init":
@@ -215,6 +225,11 @@ def main(argv: list[str] | None = None) -> int:
             print(studio.graph.wiki().model_dump_json())
         elif args.command in ("retrieve", "recall"):
             _recall(studio, args)
+        elif args.command == "mcp":
+            from llm_wiki_studio.mcp_server import create_server
+            from llm_wiki_studio.memory import MemoryService
+
+            create_server(MemoryService(studio)).run("stdio")
         elif args.command == "artifact":
             for a in studio.stock.artifacts.all():
                 print(f"{a.id}\t{a.current_version}\t{a.title}\t{studio.artifact_url(a.id)}")

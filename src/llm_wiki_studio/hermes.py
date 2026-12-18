@@ -17,6 +17,8 @@ from pathlib import Path
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 STATUS_TIMEOUT = 30.0
+# Sessions of these sources are written by tools (Studio curation among them).
+TOOL_SOURCES = frozenset({"tool"})
 
 
 class HermesError(RuntimeError):

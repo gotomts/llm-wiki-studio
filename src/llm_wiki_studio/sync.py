@@ -24,7 +24,7 @@ from llm_wiki_studio.curation import (
     deterministic_curation,
     parse_curation,
 )
-from llm_wiki_studio.hermes import HermesClient, HermesError
+from llm_wiki_studio.hermes import TOOL_SOURCES, HermesClient, HermesError
 from llm_wiki_studio.hermes_export import ExportedSession, ExportError, parse_export
 from llm_wiki_studio.models import (
     StudioSession,
@@ -35,9 +35,6 @@ from llm_wiki_studio.models import (
     utcnow,
 )
 from llm_wiki_studio.stock import Stock
-
-# Sessions of these sources are written by tools (Studio curation among them).
-TOOL_SOURCES = {"tool"}
 
 
 class SyncError(RuntimeError):
