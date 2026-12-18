@@ -1,13 +1,14 @@
 """Projection of stock records into an llmwiki-harness Markdown vault.
 
-The vault is a derived search index. Authority and history live in the record store;
-each note only carries a `<kind>.<record id>` name back to it.
+The vault is derived. Authority and history live in the record store: stock notes carry
+a `<kind>.<record id>` name back to their record, compiled notes their canonical key.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -18,31 +19,47 @@ from llmwiki.vault.writer import atomic_write_text
 NOTES_DIR = "concepts"
 
 
+def engine_config(vault_path: Path) -> dict[str, Any]:
+    """Explicit llmwiki-harness config: never auto-discover a user's llmwiki.yaml."""
+    config: dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
+    config["vault"]["path"] = str(vault_path)
+    # The pure-Python engine needs no external binary and matches CJK substrings.
+    config["index"]["engine"] = "hybrid"
+    config["index"]["engines"] = [{"name": "keyword", "type": "python"}]
+    config["cache"]["enabled"] = False
+    return config
+
+
 class WikiProjection:
     def __init__(self, vault_path: Path) -> None:
         self.vault_path = vault_path
 
     def _config(self) -> dict[str, Any]:
-        # Explicit config: never auto-discover a user's llmwiki.yaml from the home directory.
-        config: dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
-        config["vault"]["path"] = str(self.vault_path)
-        # The pure-Python engine needs no external binary and matches CJK substrings.
-        config["index"]["engine"] = "hybrid"
-        config["index"]["engines"] = [{"name": "keyword", "type": "python"}]
-        config["cache"]["enabled"] = False
-        return config
+        return engine_config(self.vault_path)
 
     def init(self) -> None:
         """Create the vault layout (llmwiki-harness writes SCHEMA.md on first open)."""
         ContextMemoryHarness(config=self._config()).close()
 
-    def write_note(self, name: str, title: str, body: str, meta: dict[str, Any]) -> None:
-        """Write the note `name` (`<kind>.<record id>`), replacing any earlier projection."""
+    def write_note(
+        self, name: str, title: str, body: str, meta: dict[str, Any], folder: str = NOTES_DIR
+    ) -> None:
+        """Write the note `folder/name.md`, replacing any earlier projection."""
         frontmatter = "\n".join(
             f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in meta.items()
         )
-        text = f"---\n{frontmatter}\n---\n# {title}\n\n{body}\n"
-        atomic_write_text(self.vault_path / NOTES_DIR / f"{name}.md", text)
+        self.write_file(f"{folder}/{name}.md", f"---\n{frontmatter}\n---\n# {title}\n\n{body}\n")
+
+    def write_file(self, relative: str, text: str) -> None:
+        atomic_write_text(self.vault_path / relative, text)
+
+    def remove_file(self, relative: str) -> None:
+        (self.vault_path / relative).unlink(missing_ok=True)
+
+    def reset(self) -> None:
+        """Delete the whole derived vault and lay it out again."""
+        shutil.rmtree(self.vault_path, ignore_errors=True)
+        self.init()
 
     def search(self, query: str, top_k: int) -> list[str]:
         """Return matching note names in llmwiki-harness recall order."""

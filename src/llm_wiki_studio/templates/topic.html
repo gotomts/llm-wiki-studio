@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import artifact_tile with context %}
+{% from "_macros.html" import artifact_tile, note_links with context %}
 {% set section = "topics" %}
 {% block title %}{{ topic.title }}{% endblock %}
 {% block main %}
@@ -96,6 +96,13 @@
       <p class="quiet">{{ _("Last message {when}.", when=topic.last_message_at|when) }} {{ _("Synchronized {when}.", when=topic.synced_at|when) }}{% if topic.curated_by == "deterministic" %} {{ _("This summary was extracted without Hermes.") }}{% endif %}</p>
       <p><a href="/topics/{{ topic.id }}/sources">{{ _("Source messages ({n})", n=source_count) }}</a></p>
     </section>
+
+    {% if notes %}
+    <section aria-labelledby="notes-h">
+      <h2 id="notes-h">{{ _("Compiled notes") }}</h2>
+      {{ note_links(notes) }}
+    </section>
+    {% endif %}
 
     {% if related %}
     <section aria-labelledby="rel-h">

@@ -183,6 +183,7 @@ main > section { margin-top: 2.75rem; }
 .history { margin-top: 1.75rem; color: var(--muted); }
 .history summary { cursor: pointer; }
 .topic-side > section + section { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.note-section + .note-section { margin-top: 2rem; }
 .topic-side p { margin: 0 0 0.5rem; }
 
 /* Artifact detail */

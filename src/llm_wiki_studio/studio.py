@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from llm_wiki_studio.config import Settings
 from llm_wiki_studio.hermes import HermesClient
-from llm_wiki_studio.models import SyncRun
+from llm_wiki_studio.lifecycle import MAX_BATCH, CurationRun, Lifecycle
+from llm_wiki_studio.models import StudioSession, SyncRun, utcnow
 from llm_wiki_studio.stock import Stock
 from llm_wiki_studio.sync import Syncer
 
@@ -17,9 +18,27 @@ class Studio:
             settings.hermes_command, home=settings.hermes_home, timeout=settings.hermes_timeout
         )
         self.syncer = Syncer(settings, self.stock, self.hermes)
+        self.lifecycle = Lifecycle(self.stock.store, self.stock.wiki)
 
     def sync(self) -> SyncRun:
         return self.syncer.run_once()
+
+    def curate(self, limit: int = MAX_BATCH) -> CurationRun:
+        """Curate pending captured turns with the configured curator."""
+        generate = self._hermes_generate if self.settings.curator == "hermes" else None
+        return self.lifecycle.curate(generate, limit)
+
+    def _hermes_generate(self, prompt: str) -> str:
+        answer = self.hermes.curate(prompt)
+        if answer.session_id:  # never synchronized back as a conversation
+            self.stock.store.put(StudioSession(id=answer.session_id, created_at=utcnow()))
+        return answer.text
+
+    def rebuild_vault(self) -> None:
+        """Delete the derived llmwiki vault and rebuild it from the authoritative records."""
+        self.stock.wiki.reset()
+        self.stock.project_all()
+        self.lifecycle.project_all()
 
     def artifact_url(self, key: str) -> str:
         return f"{self.settings.public_url}/artifacts/{key}"

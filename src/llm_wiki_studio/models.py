@@ -146,6 +146,64 @@ class ArtifactVersion(Stored):
     created_at: datetime
 
 
+class Capture(Stored):
+    """One meaningful agent turn in the chronological capture layer, stored verbatim."""
+
+    kind: ClassVar[str] = "capture"
+
+    source: SourceRef
+    topic_id: str | None = None
+    user: str
+    assistant: str
+    content_hash: str
+    captured_at: datetime
+    curated_at: datetime | None = None
+    curation_error: str | None = None
+    note_ids: list[str] = []
+
+
+NoteType = Literal["entity", "concept", "comparison", "project", "query"]
+
+
+class NoteRevision(BaseModel):
+    """One state of a compiled note; `valid_to` marks a superseded revision as history."""
+
+    id: str
+    type: NoteType
+    name: str
+    content: str
+    links: list[str] = []
+    capture_ids: list[str] = []
+    valid_from: datetime
+    valid_to: datetime | None = None
+    recorded_at: datetime
+
+
+class CompiledNote(Stored):
+    """An atomic compiled wiki note; `id` is its canonical key."""
+
+    kind: ClassVar[str] = "compiled-note"
+
+    revisions: list[NoteRevision]
+    created_at: datetime
+    updated_at: datetime
+    curated_at: datetime
+
+    @property
+    def current(self) -> NoteRevision:
+        return next(r for r in reversed(self.revisions) if r.valid_to is None)
+
+    @property
+    def history(self) -> list[NoteRevision]:
+        return [r for r in self.revisions if r.valid_to is not None]
+
+    @property
+    def aliases(self) -> list[str]:
+        """Other names this note was curated under (the current name is its title)."""
+        title = self.current.name
+        return list(dict.fromkeys(r.name for r in self.revisions if r.name != title))
+
+
 class SyncCursor(Stored):
     """What sync last saw of one Hermes session. `id` is the Hermes session id."""
 

@@ -176,6 +176,64 @@ JA: dict[str, str] = {
     ),
     'Results for "{query}"': "「{query}」の検索結果",
     "Visual artifact": "ビジュアルアーティファクト",
+    # compiled notes and the chronicle
+    "Compiled notes": "コンパイル済みノート",
+    "Compiled notes from its topics": "トピックから作られたノート",
+    "Atomic notes curated from captured agent turns. Each note keeps its sources and "
+    "earlier revisions.": (
+        "記録したエージェントの発言から整理した、ひとつずつ独立したノートです。"
+        "各ノートは出典と以前の版を保持します。"
+    ),
+    "Open the chronicle": "クロニクルを開く",
+    "No compiled notes yet. Capture turns with <code>llm-wiki-studio capture</code>, then run "
+    "<code>llm-wiki-studio curate</code>.": (
+        "まだノートはありません。<code>llm-wiki-studio capture</code> で発言を記録し、"
+        "<code>llm-wiki-studio curate</code> を実行してください。"
+    ),
+    "Entity": "エンティティ",
+    "Entities": "エンティティ",
+    "Concept": "コンセプト",
+    "Concepts": "コンセプト",
+    "Comparison": "比較",
+    "Comparisons": "比較",
+    "Project": "プロジェクト",
+    "Projects": "プロジェクト",
+    "Query": "問い",
+    "Queries": "問い",
+    "Updated {day}.": "{day} 更新。",
+    "Also known as": "別名",
+    "Links to": "リンク先",
+    "not compiled yet": "未作成",
+    "This note links to no other note.": "このノートは他のノートにリンクしていません。",
+    "Evidence": "根拠",
+    "The captured turns the current revision was curated from.": (
+        "現在の版の元になった、記録済みの発言です。"
+    ),
+    "In the chronicle": "クロニクルで見る",
+    "Earlier revisions ({n})": "以前の版（{n}）",
+    "{start} to {end}": "{start}〜{end}",
+    "Source turn {n}": "元の発言 {n}",
+    "State": "状態",
+    "Type": "種類",
+    "Created": "作成",
+    "Updated": "更新",
+    "Curated": "整理",
+    "Revisions": "版の数",
+    "User": "ユーザー",
+    "Assistant": "アシスタント",
+    "Chronicle": "クロニクル",
+    "Meaningful agent turns, newest first, stored exactly as captured. Curation compiles "
+    "them into notes.": (
+        "意味のあるエージェントの発言を新しい順に、記録したとおりに保存しています。"
+        "整理によってノートにまとめられます。"
+    ),
+    "{source} session {id}": "{source} セッション {id}",
+    "Open the source": "元の発言を開く",
+    "Curated {when}.": "{when} に整理済み。",
+    "No notes were compiled from this turn.": "この発言からはノートが作られませんでした。",
+    "Curation failed: {error}": "整理に失敗しました: {error}",
+    "Waiting for curation.": "整理待ち。",
+    "No turns captured yet.": "まだ記録された発言はありません。",
     # status
     "Studio reads {source} sessions from Hermes and keeps only the configured threads and "
     "channels.": (
@@ -208,6 +266,8 @@ JA: dict[str, str] = {
         "保存された HTML が整合性チェックに失敗しました。"
     ),
     "No such language.": "その言語には対応していません。",
+    "No compiled note with this address.": "このアドレスのノートはありません。",
+    "No captured turn with this address.": "このアドレスの発言はありません。",
 }
 
 

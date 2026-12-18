@@ -14,6 +14,8 @@
     <nav class="primary" aria-label="Primary">
       <a href="/topics"{% if section == "topics" %} aria-current="page"{% endif %}>Topics</a>
       <a href="/artifacts"{% if section == "artifacts" %} aria-current="page"{% endif %}>Artifacts</a>
+      <a href="/notes"{% if section == "notes" %} aria-current="page"{% endif %}>Notes</a>
+      <a href="/captures"{% if section == "chronicle" %} aria-current="page"{% endif %}>Chronicle</a>
     </nav>
     {% if section != "home" %}
     <form class="quick-search" action="/search" method="get" role="search">

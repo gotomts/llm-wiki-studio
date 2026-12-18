@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import note_links with context %}
 {% set section = "artifacts" %}
 {% set current = shown.version == artifact.current_version %}
 {% set content_url = "/artifacts/" ~ artifact.id ~ "/versions/" ~ shown.version ~ "/content" %}
@@ -29,6 +30,10 @@
     {% for s in artifact.sources if s.url %}
     <p><a href="{{ s.url }}" rel="noreferrer">{{ _("Open the source message in Discord") }}</a></p>
     {% endfor %}
+    {% if notes %}
+    <h3>{{ _("Compiled notes from its topics") }}</h3>
+    {{ note_links(notes) }}
+    {% endif %}
   </section>
 
   <section aria-labelledby="versions-h">

@@ -109,7 +109,7 @@ class ArtifactRepository:
             if artifact and known:
                 artifact = artifact.model_copy(update={"topic_ids": topics, "sources": sources})
                 self.store.put(artifact)
-                self._project(artifact)
+                self.project(artifact)
                 return RegisterResult(status="unchanged", artifact=artifact, version=known)
             number = versions[-1].version + 1 if versions else 1
             version = ArtifactVersion(
@@ -138,7 +138,7 @@ class ArtifactRepository:
             )
             self._write_file(item.key, version.filename, item.html)
             self.store.put(version, artifact)
-        self._project(artifact)
+        self.project(artifact)
         return RegisterResult(
             status="created" if number == 1 else "new-version", artifact=artifact, version=version
         )
@@ -152,7 +152,7 @@ class ArtifactRepository:
         tmp.write_bytes(html)
         os.replace(tmp, path)
 
-    def _project(self, artifact: Artifact) -> None:
+    def project(self, artifact: Artifact) -> None:
         self.wiki.write_note(
             f"artifact.{artifact.id}",
             artifact.title,

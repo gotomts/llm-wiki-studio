@@ -26,6 +26,10 @@ runs on the same computer as Hermes, without authentication, listening on loopba
   version stays viewable.
 - **Finds both.** One search covers topics (including phrases from the source conversation) and
   artifacts. The home page shows recent updates, the artifact shelf and the topics.
+- **Compiles a wiki.** Meaningful agent turns are captured into a chronological layer and curated
+  through llmwiki-harness into atomic compiled notes (entities, concepts, comparisons, projects and
+  queries) with aliases, wikilinks, source turns and revision history. See
+  [Compiled wiki lifecycle](#compiled-wiki-lifecycle).
 
 ## Quickstart
 
@@ -51,9 +55,15 @@ The CLI behind those targets:
 | `llm-wiki-studio serve [--sync-interval S]` | Web app; with an interval it also synchronizes in the background |
 | `llm-wiki-studio artifact add --key K --file F --title T [...]` | Store a self-contained HTML file as a version and print its Studio URL as JSON |
 | `llm-wiki-studio artifact list` | List stored artifacts with their current version |
+| `llm-wiki-studio capture --session-id S --user U --assistant A [...]` | Capture one agent turn into the chronicle; prints `captured`, `duplicate` or `excluded` as JSON |
+| `llm-wiki-studio curate [--limit N]` | Compile pending captured turns into notes; prints counts and errors as JSON |
+| `llm-wiki-studio rebuild-vault` | Delete the derived llmwiki vault and rebuild it from the records |
 
 The same registration is available over HTTP: `POST /api/artifacts` with a JSON body
-`{"key", "title", "description", "html", "topic_ids", "source", "source_type"}`.
+`{"key", "title", "description", "html", "topic_ids", "source", "source_type"}`. Capture and
+curation are `POST /api/captures` with `{"source", "session_id", "turn_id", "user", "assistant",
+"occurred_at", "context", "topic_id", "url"}` and `POST /api/curate` with `{"limit"}`; they are read
+back with `GET /api/captures[/{id}]` and `GET /api/notes[/{key}]`.
 
 ### Configuration
 
@@ -113,6 +123,36 @@ llm-wiki-studio artifact add / POST /api/artifacts ──► artifacts + immutab
   `Content-Security-Policy: sandbox allow-scripts allow-popups ...` and `connect-src 'none'`, and is
   embedded in an iframe without `allow-same-origin`. It renders in an opaque origin: it cannot read
   Studio pages, call the Studio API with the owner's origin, or reach the network.
+
+## Compiled wiki lifecycle
+
+Studio exposes the llmwiki-harness 0.6.0 lifecycle (chronicle → curation → compiled notes) while
+its own records stay authoritative.
+
+- **Capture.** A turn is a user message and the assistant reply, with its source system, session id,
+  turn id and time. It is identified by (source, session, turn), so capturing it again is a no-op. A
+  turn whose session belongs to a synchronized topic is linked to that topic.
+- **Capture policy.** A turn is excluded, and nothing is stored, when its context is not `primary`
+  (as the engine's `capture_turn` does), when the user or assistant text is empty, or when both
+  together are shorter than 80 characters (the engine's default `curate.min_note_chars`).
+- **Bounded curation.** `curate` takes up to 20 pending turns, oldest first. Each turn is captured
+  with the engine's `capture_turn` into a throwaway vault and curated with its
+  `curate(llm_generate=...)`, so every item is attributable to one turn. The model call is one
+  tool-less Hermes turn (`LLM_WIKI_STUDIO_CURATOR=hermes`); with `deterministic`, no model is called
+  and only the engine's explicit `### Entity: Name` style markers are compiled. The reply is
+  untrusted: at most 12 items, names clipped to 120 characters, content to 1500, and only typed
+  items are filed. A failed model call files nothing and leaves the turn pending.
+- **Note types.** Engine types map to its vault folders: `entity` and `finding` are entities,
+  `concept` and `decision` are concepts, plus comparisons and projects. The engine has no extraction
+  type for queries: an item named as a question (ending in `?`) is a query note.
+- **Reconciliation.** A note's canonical key is its name, NFKC-normalized and case-folded, with
+  punctuation runs as `-`. Other names it was curated under are its aliases; `[[wikilinks]]` in its
+  content are its outbound links. The same statement again only adds source turns. A changed
+  statement becomes the current revision and the previous one stays as history with its own source
+  turns and validity interval.
+- **Derived vault.** `chronicle/daily/<date>.md` and `<folder>/<key>.md` in the llmwiki vault are
+  rendered from the records, like the topic, evidence and artifact notes. `rebuild-vault` deletes
+  the vault and writes the same files again.
 
 ## Hermes integration
 
