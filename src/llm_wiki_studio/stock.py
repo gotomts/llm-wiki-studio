@@ -67,9 +67,15 @@ def source_title(session: ExportedSession) -> str:
 
 
 class Stock:
-    def __init__(self, data_dir: Path, *, max_artifact_bytes: int = DEFAULT_MAX_BYTES) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        max_artifact_bytes: int = DEFAULT_MAX_BYTES,
+        vault: Path | None = None,  # another place to project into (health checks)
+    ) -> None:
         self.store = RecordStore(data_dir / "studio.db")
-        self.wiki = WikiProjection(data_dir / "vault")
+        self.wiki = WikiProjection(vault or data_dir / "vault")
         self.artifacts = ArtifactRepository(
             self.store, self.wiki, data_dir / "artifacts", max_bytes=max_artifact_bytes
         )

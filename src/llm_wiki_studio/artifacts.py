@@ -178,10 +178,16 @@ class ArtifactRepository:
     def content(self, key: str, number: int) -> bytes | None:
         """The stored HTML of one version; refuses bytes that no longer match its hash."""
         version = self.version(key, number)
-        path = self._path(key, version.filename) if version else None
-        if version is None or path is None or not path.is_file():
+        return self.read(version) if version else None
+
+    def read(self, version: ArtifactVersion) -> bytes | None:
+        """The stored HTML of this version record, checked against its hash."""
+        path = self._path(version.artifact_id, version.filename)
+        if path is None or not path.is_file():
             return None
         html = path.read_bytes()
         if content_hash(html) != version.content_hash:
-            raise ArtifactIntegrityError(f"stored HTML of {key} version {number} was modified")
+            raise ArtifactIntegrityError(
+                f"stored HTML of {version.artifact_id} version {version.version} was modified"
+            )
         return html

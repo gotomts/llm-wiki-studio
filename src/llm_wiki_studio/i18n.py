@@ -352,6 +352,127 @@ JA: dict[str, str] = {
         "この戦略では、クエリに一致する現行のノートもクロニクルの発言もありません。"
         "コンテキストは空で、何も作り出していません。"
     ),
+    # health
+    "The records and stored artifact HTML are the authority. The vault, its index and its "
+    "link graph are derived from them and can be rebuilt at any time; the authority can only "
+    "be restored from a backup. This page shows counts and states only, never stored "
+    "content.": (
+        "レコードと保存済みのアーティファクト HTML が正本です。Vault、そのインデックスと"
+        "リンクグラフは正本から導出され、いつでも再構築できます。正本はバックアップからしか"
+        "復元できません。このページは件数と状態だけを示し、保存内容は表示しません。"
+    ),
+    "OK": "正常",
+    "Derived drift": "導出状態のずれ",
+    "Authority defect": "正本の欠陥",
+    "Missing": "なし",
+    "Refreshed on the next recall": "次回の想起で更新",
+    "Unreadable or unknown": "読めないか不明",
+    "reset by recovery": "復旧でリセット",
+    "Disabled": "無効",
+    "Overall": "全体",
+    "Next step": "次の手順",
+    "Restore the authority from a verified backup into a new data directory "
+    "(llm-wiki-studio restore); a rebuild cannot repair it.": (
+        "検証済みのバックアップから新しいデータディレクトリへ正本を復元してください"
+        "（llm-wiki-studio restore）。再構築では修復できません。"
+    ),
+    "Rebuild the derived vault, index and graph from the authority "
+    "(llm-wiki-studio recover); memory strength is reset.": (
+        "正本から Vault、インデックス、グラフを再構築してください（llm-wiki-studio recover）。"
+        "記憶の強さはリセットされます。"
+    ),
+    "Authority": "正本",
+    "Captured turns": "記録した発言",
+    "{total} in total: {curated} curated, {pending} pending, {failed} failed, "
+    "{held} held by a conflict": (
+        "合計 {total} 件：整理済み {curated} 件、未整理 {pending} 件、失敗 {failed} 件、"
+        "矛盾で保留 {held} 件"
+    ),
+    "{current} current, {superseded} superseded revisions": (
+        "現行 {current} 件、置き換え済みの版 {superseded} 件"
+    ),
+    "Conflicts": "矛盾",
+    "{open} open, {applied} applied, {stale} stale": (
+        "未解決 {open} 件、適用済み {applied} 件、失効 {stale} 件"
+    ),
+    "{artifacts} artifacts, {versions} stored versions": (
+        "アーティファクト {artifacts} 件、保存済みバージョン {versions} 件"
+    ),
+    "Defects": "欠陥",
+    "Backup manifest SHA-256": "バックアップ manifest の SHA-256",
+    "Not available while the authority has defects": "正本に欠陥がある間は得られません",
+    "Derived state": "導出された状態",
+    "Vault": "Vault",
+    "{expected} projected files: {missing} missing, {changed} changed, {unexpected} unexpected": (
+        "投影ファイル {expected} 件：欠落 {missing} 件、変更 {changed} 件、余分 {unexpected} 件"
+    ),
+    "Index": "インデックス",
+    "Link graph": "リンクグラフ",
+    "{links} of {expected} links, {dead} dead, {orphans} orphans": (
+        "リンク {expected} 件中 {links} 件、リンク切れ {dead} 件、孤立 {orphans} 件"
+    ),
+    "Cache": "キャッシュ",
+    "{notes} notes recalled, {total} recalls in total": (
+        "想起したノート {notes} 件、想起は合計 {total} 回"
+    ),
+    "Run the synthetic benchmark: recall disabled vs enabled": (
+        "合成ベンチマークを実行：想起の無効と有効を比較"
+    ),
+    # benchmark
+    "Baseline benchmark": "ベースラインのベンチマーク",
+    "The synthetic corpus is built in a throwaway directory, never in this Studio's data. "
+    "Every question is answered twice: with Wiki recall disabled, the agent gets no context; "
+    "with it enabled, the agent memory protocol assembles one. Each metric is measured from "
+    "that context against the corpus's expected claims. No answer is generated or judged.": (
+        "合成コーパスは使い捨てのディレクトリに構築し、この Studio のデータには触れません。"
+        "各質問に 2 回答えます。Wiki の想起を無効にするとエージェントはコンテキストを受け取らず、"
+        "有効にするとエージェント記憶プロトコルがコンテキストを組み立てます。"
+        "各指標はそのコンテキストをコーパスの期待クレームと照合して測ります。"
+        "回答の生成や採点はしません。"
+    ),
+    "Corpus": "コーパス",
+    "{n} turn": "{n} 件の発言",
+    "{n} turns": "{n} 件の発言",
+    "{n} question": "{n} 件の質問",
+    "{n} questions": "{n} 件の質問",
+    "Corpus SHA-256": "コーパスの SHA-256",
+    "Result SHA-256": "結果の SHA-256",
+    "Outcome": "結果",
+    "Every check passed.": "すべてのチェックに合格しました。",
+    "At least one check failed.": "不合格のチェックがあります。",
+    "Recall disabled vs enabled": "想起の無効と有効の比較",
+    "Metric": "指標",
+    "Enabled": "有効",
+    "Change": "差分",
+    "n/a": "該当なし",
+    "Retrieval coverage": "検索の網羅率",
+    "Provenance coverage": "出典の網羅率",
+    "Stale exclusion": "古い記述の除外率",
+    "Conflict detection": "矛盾の検出率",
+    "Token budget compliance": "トークン予算の遵守率",
+    "recall covers every expected claim": "想起がすべての期待クレームを含む",
+    "the disabled baseline covers no claim": "想起なしの基準はクレームを含まない",
+    "every expected open conflict is surfaced": "期待した未解決の矛盾がすべて示される",
+    "no unexpected conflict is surfaced": "期待外の矛盾が示されない",
+    "Conflict precision": "矛盾の適合率",
+    "{run}: {metric} must be {required}, measured {actual}": (
+        "{run}：{metric} は {required} であること、実測 {actual}"
+    ),
+    "missed: {keys}": "見逃し: {keys}",
+    "unexpected: {keys}": "期待外: {keys}",
+    "every recalled entry has provenance": "想起したすべての項目に出典がある",
+    "no superseded statement appears as current": "置き換え済みの記述が現行として出ない",
+    "every context fits its token budget": "すべてのコンテキストがトークン予算に収まる",
+    "Questions": "質問",
+    "Tokens": "トークン",
+    "{used} of {budget}": "{budget} 中 {used}",
+    "Expected claims": "期待クレーム",
+    "Must not appear as current": "現行として出てはならない記述",
+    "Open conflicts": "未解決の矛盾",
+    "expected: {keys}": "期待: {keys}",
+    "Entries with provenance": "出典のある項目",
+    "{n} of {total}": "{total} 件中 {n} 件",
+    "None": "なし",
     # status
     "Studio reads {source} sessions from Hermes and keeps only the configured threads and "
     "channels.": (

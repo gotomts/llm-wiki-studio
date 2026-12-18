@@ -1,5 +1,6 @@
 """Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall, the agent memory MCP server and its Hermes enablement."""
+retrieve, recall, health, recover, backup, restore, benchmark, the agent memory MCP server
+and its Hermes enablement."""
 
 from __future__ import annotations
 
@@ -9,10 +10,12 @@ import json
 import os
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from llm_wiki_studio import backup
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import PREFIX, Settings
 from llm_wiki_studio.hermes import HermesClient, HermesError
@@ -171,6 +174,35 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         )
         if name == "recall":
             command.add_argument("--budget", type=int, default=1000, help="token budget")
+    backup = sub.add_parser(
+        "backup",
+        help="write a deterministic archive of the authoritative records and artifact versions",
+    )
+    backup.add_argument("output", type=Path, help="the archive to write (never overwritten)")
+    restore = sub.add_parser(
+        "restore",
+        help="verify a backup, restore it into a new or empty data directory, then rebuild "
+        "its derived vault, index and graph",
+    )
+    restore.add_argument("archive", type=Path)
+    restore.add_argument(
+        "--into", required=True, type=Path, help="a new or empty data directory; never merged"
+    )
+    sub.add_parser(
+        "health",
+        help="report authority defects and derived drift as JSON (exit 1 unless healthy)",
+    )
+    sub.add_parser(
+        "recover",
+        help="delete and rebuild the derived vault, index and graph from the authority, then "
+        "report health as JSON (refused while the authority has defects)",
+    )
+    bench = sub.add_parser(
+        "benchmark",
+        help="compare recall disabled vs enabled on the synthetic corpus, in a throwaway "
+        "directory, as JSON (exit 1 if a check fails)",
+    )
+    bench.add_argument("--output", type=Path, help="also write the JSON result to this file")
     sub.add_parser(
         "mcp",
         help="serve the agent memory tools over MCP stdio (needs LLM_WIKI_STUDIO_DATA_DIR)",
@@ -205,6 +237,43 @@ def _recall(studio: Studio, args: argparse.Namespace) -> None:
         print(studio.recall.retrieve(RecallQuery(**query)).model_dump_json())
 
 
+def _benchmark(output: Path | None) -> int:
+    from llm_wiki_studio import benchmark
+
+    result = benchmark.run()
+    text = result.model_dump_json(indent=2)
+    if output is not None:
+        output.write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0 if result.passed else 1
+
+
+def _recover(studio: Studio) -> int:
+    from llm_wiki_studio import health
+
+    authority = health.authority(studio)  # derived state may be corrupt: only this decides
+    if authority.status != "ok":
+        print(health.check(studio).model_dump_json(indent=2))
+        print(
+            "error: the authority has defects; restore it from a backup (restore) first",
+            file=sys.stderr,
+        )
+        return 1
+    before = health.check(studio).status
+    studio.recover()
+    after = health.check(studio)
+    report = {
+        "before": before,
+        "after": after.model_dump(mode="json"),
+        # Rebuilt from the records: vault, index and link graph, so search, graph and
+        # recall content match a stock never recalled. Memory strength is derived recall
+        # history and starts again from nothing, so rankings it changed may differ.
+        "reset": ["memory strength"],
+    }
+    print(json.dumps(report, indent=2))
+    return 0 if after.status == "ok" else 1
+
+
 def _hermes(settings: Settings, args: argparse.Namespace) -> None:
     """Changes only the named Hermes home; never opens or creates the Studio data."""
     integration = HermesIntegration(
@@ -233,6 +302,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "hermes":
             _hermes(settings, args)
             return 0
+        if args.command == "benchmark":  # never opens the configured data directory
+            return _benchmark(args.output)
+        if args.command == "restore":  # writes only into the named directory
+            target = args.into.expanduser().absolute()
+            manifest = backup.restore(args.archive, target)
+            Studio(replace(settings, data_dir=target)).recover()
+            print(manifest.model_dump_json(indent=2))
+            return 0
         studio = Studio(settings)
         if args.command == "init":
             studio.stock.wiki.init()
@@ -248,6 +325,16 @@ def main(argv: list[str] | None = None) -> int:
             _capture(studio, args)
         elif args.command == "curate":
             print(studio.curate(args.limit).model_dump_json())
+        elif args.command == "backup":
+            print(backup.export(studio.stock, args.output).model_dump_json(indent=2))
+        elif args.command == "health":
+            from llm_wiki_studio import health
+
+            report = health.check(studio)
+            print(report.model_dump_json(indent=2))
+            return 0 if report.status == "ok" else 1
+        elif args.command == "recover":
+            return _recover(studio)
         elif args.command == "rebuild-vault":
             studio.rebuild_vault()
             print(f"Rebuilt {studio.stock.wiki.vault_path}")
@@ -280,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         SyncError,
         ArtifactError,
+        backup.BackupError,
         CurationLimitError,
         HermesError,
         IntegrationError,
