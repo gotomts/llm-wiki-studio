@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% from "_macros.html" import artifact_tile %}
+{% from "_macros.html" import artifact_tile with context %}
 {% set section = "topics" %}
 {% block title %}{{ topic.title }}{% endblock %}
 {% block main %}
-<p class="crumbs"><a href="/topics">Topics</a></p>
+<p class="crumbs"><a href="/topics">{{ _("Topics") }}</a></p>
 <h1>{{ topic.title }}</h1>
-<p class="lede summary">{{ topic.summary or "The summary appears after the next synchronization." }}</p>
+<p class="lede summary">{{ topic.summary or _("The summary appears after the next synchronization.") }}</p>
 
 <div class="topic-layout">
   <section class="knowledge" aria-labelledby="known-h">
-    <h2 id="known-h" class="visually-hidden">Current knowledge</h2>
-    {% set groups = [("decision", "Decided"), ("knowledge", "Known"), ("open-question", "Still open")] %}
+    <h2 id="known-h" class="visually-hidden">{{ _("Current knowledge") }}</h2>
+    {% set groups = [("decision", _("Decided")), ("knowledge", _("Known")), ("open-question", _("Still open"))] %}
     {% for kind, label in groups %}
     {% set items = topic.current_knowledge|selectattr("kind", "equalto", kind)|list %}
     {% if items %}
@@ -20,39 +20,39 @@
     </ul>
     {% endif %}
     {% endfor %}
-    {% if not topic.current_knowledge %}<p>No curated statements yet.</p>{% endif %}
+    {% if not topic.current_knowledge %}<p>{{ _("No curated statements yet.") }}</p>{% endif %}
     {% if topic.past_knowledge %}
     <details class="history">
-      <summary>Earlier statements ({{ topic.past_knowledge|length }})</summary>
+      <summary>{{ _("Earlier statements ({n})", n=topic.past_knowledge|length) }}</summary>
       <ul class="statements">
-        {% for k in topic.past_knowledge %}<li>{{ k.statement }} <span class="kind">until {{ k.valid_to|day }}</span></li>{% endfor %}
+        {% for k in topic.past_knowledge %}<li>{{ k.statement }} <span class="kind">{{ _("until {day}", day=k.valid_to|day) }}</span></li>{% endfor %}
       </ul>
     </details>
     {% endif %}
   </section>
 
   <section class="topic-artifacts" aria-labelledby="art-h">
-      <h2 id="art-h">Visual artifacts</h2>
+      <h2 id="art-h">{{ _("Visual artifacts") }}</h2>
       {% if artifacts %}
       <div class="shelf shelf-narrow">
         {% for a in artifacts %}{{ artifact_tile(a) }}{% endfor %}
       </div>
       {% else %}
-      <p class="quiet">None yet. When Hermes creates a visual HTML explanation for this thread, it is stored here.</p>
+      <p class="quiet">{{ _("None yet. When Hermes creates a visual HTML explanation for this thread, it is stored here.") }}</p>
       {% endif %}
   </section>
 
   <aside class="topic-side">
     <section aria-labelledby="src-h">
-      <h2 id="src-h">Source</h2>
-      <p>{{ topic.platform|capitalize }} thread "{{ topic.source_title|truncate(80) }}"{% if topic.source_url %}, <a href="{{ topic.source_url }}" rel="noreferrer">open it in Discord</a>{% endif %}.</p>
-      <p class="quiet">Last message {{ topic.last_message_at|when }}. Synchronized {{ topic.synced_at|when }}{% if topic.curated_by == "deterministic" %}; this summary was extracted without Hermes{% endif %}.</p>
-      <p><a href="/topics/{{ topic.id }}/sources">Source messages ({{ source_count }})</a></p>
+      <h2 id="src-h">{{ _("Source") }}</h2>
+      <p>{{ _('{platform} thread "{title}"', platform=topic.platform|capitalize, title=topic.source_title|truncate(80)) }}{% if topic.source_url %} <a href="{{ topic.source_url }}" rel="noreferrer">{{ _("Open in Discord") }}</a>{% endif %}</p>
+      <p class="quiet">{{ _("Last message {when}.", when=topic.last_message_at|when) }} {{ _("Synchronized {when}.", when=topic.synced_at|when) }}{% if topic.curated_by == "deterministic" %} {{ _("This summary was extracted without Hermes.") }}{% endif %}</p>
+      <p><a href="/topics/{{ topic.id }}/sources">{{ _("Source messages ({n})", n=source_count) }}</a></p>
     </section>
 
     {% if related %}
     <section aria-labelledby="rel-h">
-      <h2 id="rel-h">Related topics</h2>
+      <h2 id="rel-h">{{ _("Related topics") }}</h2>
       <ul class="plain">{% for t in related %}<li><a href="/topics/{{ t.id }}">{{ t.title }}</a></li>{% endfor %}</ul>
     </section>
     {% endif %}

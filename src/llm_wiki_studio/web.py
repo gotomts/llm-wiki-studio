@@ -12,13 +12,15 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from llm_wiki_studio import i18n
 from llm_wiki_studio.artifacts import (
     ArtifactError,
     ArtifactInput,
@@ -34,11 +36,22 @@ from llm_wiki_studio.models import (
     Topic,
 )
 from llm_wiki_studio.studio import Studio
+from llm_wiki_studio.topic_map import build_map
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
-templates.env.filters["when"] = lambda dt: dt.strftime("%Y-%m-%d %H:%M UTC") if dt else "never"
-templates.env.filters["day"] = lambda dt: dt.strftime("%-d %b %Y") if dt else ""
+# Shell text and dates follow the locale of the request being rendered (`locale` in the
+# template context), so templates never share a mutable current locale.
+templates.env.globals["_"] = pass_context(
+    lambda ctx, text, **values: i18n.translate(ctx["locale"], text, **values)
+)
+templates.env.globals["_n"] = pass_context(
+    lambda ctx, singular, plural, n, **values: i18n.translate_plural(
+        ctx["locale"], singular, plural, n, **values
+    )
+)
+templates.env.filters["when"] = pass_context(lambda ctx, dt: i18n.format_when(ctx["locale"], dt))
+templates.env.filters["day"] = pass_context(lambda ctx, dt: i18n.format_day(ctx["locale"], dt))
 templates.env.filters["kb"] = lambda n: f"{max(1, round(n / 1024))} KB"
 
 STUDIO_CSP = (
@@ -59,6 +72,7 @@ FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox"
 JSON_OVERHEAD = 256 * 1024
 FUNNEL_HEADER = "tailscale-funnel-request"
 FUNNEL_FALSE = {"0", "?0", "false", "no", "off"}
+MAX_RETURN_PATH = 2048
 
 
 class SourceIn(BaseModel):
@@ -83,6 +97,27 @@ def _same_origin(source: str, request: Request) -> bool:
     netloc = urlsplit(source).netloc
     served_as = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
     return bool(netloc) and netloc in served_as
+
+
+def _local_path(target: str) -> str:
+    """`target` if it is a path on this site, else "/": the switch never redirects off-site."""
+    parts = urlsplit(target)
+    if (
+        len(target) > MAX_RETURN_PATH
+        or parts.scheme
+        or parts.netloc
+        or not target.startswith("/")
+        or target.startswith("//")
+        or any(ch == "\\" or ord(ch) < 0x20 for ch in target)
+    ):
+        return "/"
+    return target
+
+
+def _shell(request: Request) -> dict[str, str]:
+    """Per-request shell context: the locale and the address to return to after switching."""
+    here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return {"locale": i18n.resolve_locale(request.cookies.get(i18n.LOCALE_COOKIE)), "here": here}
 
 
 def _dump(value: Any) -> Any:
@@ -156,10 +191,17 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
         if request.url.path.startswith("/api/"):
             return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        shell = _shell(request)
         return templates.TemplateResponse(
             request,
             "error.html",
-            {"status": exc.status_code, "detail": exc.detail, "last_sync": last_sync()},
+            {
+                **shell,
+                "status": exc.status_code,
+                "detail": i18n.lookup(shell["locale"], str(exc.detail)),
+                "last_sync": last_sync(),
+                "query": "",
+            },
             status_code=exc.status_code,
         )
 
@@ -168,7 +210,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     def render(request: Request, name: str, **context: Any) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, name, {"last_sync": last_sync(), "query": "", **context}
+            request, name, {**_shell(request), "last_sync": last_sync(), "query": "", **context}
         )
 
     def require_topic(topic_id: str) -> Topic:
@@ -208,7 +250,9 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     @app.get("/topics", response_class=HTMLResponse)
     def topics(request: Request) -> HTMLResponse:
-        return render(request, "topics.html", topics=[topic_view(t) for t in stock.topics()])
+        views = [topic_view(t) for t in stock.topics()]
+        knowledge_map = build_map([(v["topic"], v["artifacts"]) for v in views], artifacts.all())
+        return render(request, "topics.html", topics=views, knowledge_map=knowledge_map)
 
     @app.get("/topics/{topic_id}", response_class=HTMLResponse)
     def topic_page(request: Request, topic_id: str) -> HTMLResponse:
@@ -236,7 +280,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         artifact = require_artifact(key)
         shown = artifacts.version(key, version or artifact.current_version)
         if shown is None:
-            raise HTTPException(404, f"{artifact.title} has no version {version}.")
+            raise HTTPException(404, "This artifact has no such version.")
         return render(
             request,
             "artifact.html",
@@ -263,6 +307,20 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
                 "cache-control": "private, max-age=31536000, immutable",
             },
         )
+
+    @app.get("/locale/{code}")
+    def switch_locale(code: str, next: str = "/") -> RedirectResponse:
+        if code not in i18n.LOCALES:
+            raise HTTPException(404, "No such language.")
+        response = RedirectResponse(_local_path(next), status_code=303)
+        response.set_cookie(
+            i18n.LOCALE_COOKIE,
+            code,
+            max_age=i18n.LOCALE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
 
     @app.get("/status", response_class=HTMLResponse)
     def status(request: Request) -> HTMLResponse:

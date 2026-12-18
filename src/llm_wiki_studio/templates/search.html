@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% from "_macros.html" import topic_entry %}
+{% from "_macros.html" import topic_entry with context %}
 {% set section = "search" %}
-{% block title %}{{ "Search: " ~ query if query else "Search" }}{% endblock %}
+{% block title %}{{ _("Search: {query}", query=query) if query else _("Search") }}{% endblock %}
 {% block main %}
 {% if not query.strip() %}
-<h1>Search</h1>
-<p class="lede">Type a topic, a phrase you remember from the conversation, or an artifact title.</p>
+<h1>{{ _("Search") }}</h1>
+<p class="lede">{{ _("Type a topic, a phrase you remember from the conversation, or an artifact title.") }}</p>
 {% elif not results %}
-<h1>No matches for "{{ query }}"</h1>
-<p class="lede">Try a word from the thread name, a decision, or an artifact title.</p>
+<h1>{{ _('No matches for "{query}"', query=query) }}</h1>
+<p class="lede">{{ _("Try a word from the thread name, a decision, or an artifact title.") }}</p>
 {% else %}
-<h1>Results for "{{ query }}"</h1>
+<h1>{{ _('Results for "{query}"', query=query) }}</h1>
 <ul class="topic-list results">
   {% for r in results %}
   {% if r.hit.kind == "topic" %}
@@ -19,7 +19,7 @@
   <li class="topic-entry artifact-entry">
     <h3><a href="/artifacts/{{ a.id }}">{{ a.title }}</a></h3>
     {% if a.description %}<p class="abstract">{{ a.description }}</p>{% endif %}
-    <p class="entry-meta">Visual artifact, <span class="current-mark">version {{ a.current_version }}</span> updated {{ a.updated_at|day }}.</p>
+    <p class="entry-meta">{{ _("Visual artifact") }} · <span class="current-mark">{{ _("Version {n}", n=a.current_version) }}</span> {{ _("updated {day}", day=a.updated_at|day) }}</p>
   </li>
   {% endif %}
   {% endfor %}

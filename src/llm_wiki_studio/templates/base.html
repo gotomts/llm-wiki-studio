@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ locale }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">{{ _("Skip to content") }}</a>
 <header class="masthead">
   <div class="wrap masthead-inner">
     <a class="brand" href="/">LLM Wiki Studio</a>
@@ -17,11 +17,16 @@
     </nav>
     {% if section != "home" %}
     <form class="quick-search" action="/search" method="get" role="search">
-      <label class="visually-hidden" for="quick-q">Search topics and artifacts</label>
-      <input id="quick-q" type="search" name="q" value="{{ query }}" placeholder="Search the stock">
-      <button type="submit">Search</button>
+      <label class="visually-hidden" for="quick-q">{{ _("Search topics and artifacts") }}</label>
+      <input id="quick-q" type="search" name="q" value="{{ query }}" placeholder="{{ _('Search the stock') }}">
+      <button type="submit">{{ _("Search") }}</button>
     </form>
     {% endif %}
+    <nav class="locale-switch" aria-label="{{ _('Language') }}">
+      {% for code, name in (("ja", "日本語"), ("en", "English")) %}
+      <a href="/locale/{{ code }}?next={{ here|urlencode }}" lang="{{ code }}" hreflang="{{ code }}"{% if code == locale %} aria-current="true"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </nav>
   </div>
 </header>
 <main id="main" class="wrap">
@@ -29,9 +34,10 @@
 </main>
 <footer class="wrap footer">
   <p>
-    {% if last_sync %}Synchronized with Hermes {{ last_sync.finished_at|when }}{% if last_sync.errors %}, with {{ last_sync.errors|length }} problem{{ "s" if last_sync.errors|length != 1 }}{% endif %}.
-    {% else %}Not synchronized with Hermes yet.{% endif %}
-    <a href="/status">Sync status</a>
+    {% if last_sync and last_sync.errors %}{{ _n("Synchronized with Hermes {when}, with {n} problem.", "Synchronized with Hermes {when}, with {n} problems.", last_sync.errors|length, when=last_sync.finished_at|when) }}
+    {% elif last_sync %}{{ _("Synchronized with Hermes {when}.", when=last_sync.finished_at|when) }}
+    {% else %}{{ _("Not synchronized with Hermes yet.") }}{% endif %}
+    <a href="/status">{{ _("Sync status") }}</a>
   </p>
 </footer>
 </body>

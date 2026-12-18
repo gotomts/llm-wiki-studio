@@ -2,7 +2,7 @@
 {% set section = "error" %}
 {% block title %}{{ status }}{% endblock %}
 {% block main %}
-<h1>{{ "Not found" if status == 404 else "Request refused" }}</h1>
+<h1>{{ _("Not found") if status == 404 else _("Request refused") }}</h1>
 <p class="lede">{{ detail }}</p>
-<p><a href="/">Back to the stock</a></p>
+<p><a href="/">{{ _("Back to the stock") }}</a></p>
 {% endblock %}

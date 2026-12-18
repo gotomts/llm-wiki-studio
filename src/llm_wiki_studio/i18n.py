@@ -1,0 +1,234 @@
+"""Japanese / English text for the Studio shell.
+
+Only the shell is localized. Stored records (topic titles, summaries and statements,
+source messages, artifact titles, descriptions and HTML) are shown exactly as stored.
+The locale is resolved per request from a cookie; nothing here holds a current locale.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from markupsafe import Markup
+
+LOCALES = ("ja", "en")
+DEFAULT_LOCALE = "ja"
+LOCALE_COOKIE = "studio_locale"
+LOCALE_MAX_AGE = 365 * 24 * 3600
+
+# English shell text (also the lookup key) -> Japanese. Keys are trusted template text and
+# may carry markup; placeholder values are escaped when the text is formatted.
+JA: dict[str, str] = {
+    # shell
+    "Skip to content": "本文へスキップ",
+    "Language": "言語",
+    "Search topics and artifacts": "トピックとアーティファクトを検索",
+    "Search the stock": "ストックを検索",
+    "Search": "検索",
+    "Synchronized with Hermes {when}.": "Hermes と同期済み（{when}）。",
+    "Synchronized with Hermes {when}, with {n} problem.": (
+        "Hermes と同期済み（{when}）。問題が {n} 件あります。"
+    ),
+    "Synchronized with Hermes {when}, with {n} problems.": (
+        "Hermes と同期済み（{when}）。問題が {n} 件あります。"
+    ),
+    "Not synchronized with Hermes yet.": "Hermes とはまだ同期していません。",
+    "Sync status": "同期の状態",
+    # shared entries
+    "Preview of {title}": "{title} のプレビュー",
+    "Version {n}": "バージョン {n}",
+    "updated {day}": "{day} 更新",
+    "From": "元のトピック:",
+    "The summary appears after the next synchronization.": "要約は次回の同期後に表示されます。",
+    "Last discussed {day}.": "最後の会話: {day}。",
+    "{n} visual artifact:": "ビジュアルアーティファクト {n} 件:",
+    "{n} visual artifacts:": "ビジュアルアーティファクト {n} 件:",
+    " (version {n})": "（バージョン {n}）",
+    "Matched in the source conversation.": "元の会話で一致しました。",
+    "Open in Discord": "Discord で開く",
+    "Topic": "トピック",
+    "Topics": "トピック",
+    "Artifact": "アーティファクト",
+    "Artifacts": "アーティファクト",
+    # home
+    "Your stock": "ストック",
+    "What are you looking for?": "何を探していますか？",
+    "A topic, a phrase from the conversation, an artifact title": (
+        "トピック、会話中のフレーズ、アーティファクト名"
+    ),
+    "Nothing stored yet": "まだ何も保存されていません",
+    "Run <code>llm-wiki-studio sync</code> to bring in the configured Discord threads, "
+    "or register an HTML file with <code>llm-wiki-studio artifact add</code>.": (
+        "<code>llm-wiki-studio sync</code> で設定済みの Discord スレッドを取り込むか、"
+        "<code>llm-wiki-studio artifact add</code> で HTML ファイルを登録してください。"
+    ),
+    "Recently updated": "最近の更新",
+    "artifact, version {n}": "アーティファクト・バージョン {n}",
+    "topic": "トピック",
+    "All artifacts": "すべてのアーティファクト",
+    "All topics": "すべてのトピック",
+    # topics and the knowledge map
+    "Each topic is one synchronized conversation thread and what it established, newest first.": (
+        "各トピックは同期した会話スレッド 1 つと、そこで確立した内容です。新しい順に並びます。"
+    ),
+    "No topics yet. Run <code>llm-wiki-studio sync</code> to bring in the configured "
+    "Discord threads.": (
+        "まだトピックがありません。<code>llm-wiki-studio sync</code> で設定済みの "
+        "Discord スレッドを取り込んでください。"
+    ),
+    "Knowledge map": "ナレッジマップ",
+    "Each box on the left is a topic from one conversation; each box on the right is a "
+    "visual artifact. Lines are stored links, so topics that share an artifact meet there.": (
+        "左の枠は会話 1 つ分のトピック、右の枠はビジュアルアーティファクトです。"
+        "線は保存されたリンクで、同じアーティファクトを共有するトピックはそこでつながります。"
+    ),
+    "Stored link": "保存されたリンク",
+    "Knowledge map: topics on the left, artifacts on the right": (
+        "ナレッジマップ：左がトピック、右がアーティファクト"
+    ),
+    "Topic: {title}": "トピック: {title}",
+    "Artifact: {title}": "アーティファクト: {title}",
+    "The map as a list": "マップの内容（リスト）",
+    "(no artifacts yet)": "（アーティファクトなし）",
+    "Shared artifact": "共有アーティファクト",
+    "(not linked to a topic)": "（トピック未リンク）",
+    # topic detail
+    "Current knowledge": "現在の知識",
+    "Decided": "決定事項",
+    "Known": "わかっていること",
+    "Still open": "未解決の問い",
+    "No curated statements yet.": "整理済みの記述はまだありません。",
+    "Earlier statements ({n})": "以前の記述（{n}）",
+    "until {day}": "{day} まで",
+    "Visual artifacts": "ビジュアルアーティファクト",
+    "None yet. When Hermes creates a visual HTML explanation for this thread, it is stored here.": (
+        "まだありません。Hermes がこのスレッドのビジュアル HTML 解説を作成すると、"
+        "ここに保存されます。"
+    ),
+    "Source": "出典",
+    '{platform} thread "{title}"': "{platform} のスレッド「{title}」",
+    "Last message {when}.": "最後のメッセージ: {when}。",
+    "Synchronized {when}.": "同期: {when}。",
+    "This summary was extracted without Hermes.": "この要約は Hermes を使わずに抽出されました。",
+    "Source messages ({n})": "元のメッセージ（{n}）",
+    "Related topics": "関連トピック",
+    # sources
+    "Sources of {title}": "{title} の出典",
+    "Source messages": "元のメッセージ",
+    "The synchronized conversation behind this topic, oldest first, kept for provenance.": (
+        "このトピックの元になった同期済みの会話です。出典として古い順に保存しています。"
+    ),
+    # artifacts
+    "Every visual HTML stored in Studio, most recently updated first. Each opens at its "
+    "current version.": (
+        "Studio に保存されたすべてのビジュアル HTML です。更新の新しい順に並び、"
+        "それぞれ現在のバージョンで開きます。"
+    ),
+    "No artifacts yet. Ask Hermes for a visual HTML explanation, or register a file with "
+    "<code>llm-wiki-studio artifact add</code>.": (
+        "まだアーティファクトがありません。Hermes にビジュアル HTML の解説を依頼するか、"
+        "<code>llm-wiki-studio artifact add</code> でファイルを登録してください。"
+    ),
+    "You are viewing version {n} from {day}. Version {current} is current.": (
+        "{day} のバージョン {n} を表示しています。現在のバージョンは {current} です。"
+    ),
+    "View the current version": "現在のバージョンを表示",
+    "(current)": "（現在）",
+    "Version {n} of {total}": "バージョン {n}（全 {total}）",
+    "Stored {when}": "{when} に保存",
+    "Open full view": "全画面で開く",
+    "{title}, version {n}": "{title}（バージョン {n}）",
+    "Where it came from": "由来",
+    "Topic:": "トピック:",
+    "Topics:": "トピック:",
+    "Not linked to a topic yet.": "まだトピックに紐づいていません。",
+    "Created by Hermes on {day}.": "{day} に Hermes が作成。",
+    "Imported from an existing file on {day}.": "{day} に既存ファイルから取り込み。",
+    "Added by hand on {day}.": "{day} に手動で追加。",
+    "Open the source message in Discord": "Discord で元のメッセージを開く",
+    "Versions": "バージョン履歴",
+    "Version": "バージョン",
+    "Stored": "保存日時",
+    "Size": "サイズ",
+    "Open": "開く",
+    "current": "現在",
+    "View": "表示",
+    "Full view": "全画面",
+    # search
+    "Search: {query}": "検索: {query}",
+    "Type a topic, a phrase you remember from the conversation, or an artifact title.": (
+        "トピック、会話で覚えているフレーズ、またはアーティファクト名を入力してください。"
+    ),
+    'No matches for "{query}"': "「{query}」に一致するものはありません",
+    "Try a word from the thread name, a decision, or an artifact title.": (
+        "スレッド名、決定事項、アーティファクト名に含まれる語で試してください。"
+    ),
+    'Results for "{query}"': "「{query}」の検索結果",
+    "Visual artifact": "ビジュアルアーティファクト",
+    # status
+    "Studio reads {source} sessions from Hermes and keeps only the configured threads and "
+    "channels.": (
+        "Studio は Hermes から {source} のセッションを読み込み、"
+        "設定済みのスレッドとチャンネルだけを残します。"
+    ),
+    "Threads and channels": "スレッドとチャンネル",
+    "None configured": "未設定",
+    "Summaries written by": "要約の作成",
+    "Deterministic extraction": "決定的な抽出",
+    "Last sync": "前回の同期",
+    "{when}: {listed} listed, {matched} matched, {changed} changed, {curated} summarized, "
+    "{excluded} excluded.": (
+        "{when}：一覧 {listed} 件、一致 {matched} 件、変更 {changed} 件、"
+        "要約 {curated} 件、除外 {excluded} 件。"
+    ),
+    "Not run yet.": "まだ実行していません。",
+    "Problems in the last sync": "前回の同期で起きた問題",
+    # errors (details raised by the app are looked up here too)
+    "Not found": "見つかりません",
+    "Request refused": "リクエストを拒否しました",
+    "Back to the stock": "ストックに戻る",
+    "Not Found": "見つかりません。",
+    "Method Not Allowed": "このメソッドは使えません。",
+    "No topic with this address.": "このアドレスのトピックはありません。",
+    "No artifact with this address.": "このアドレスのアーティファクトはありません。",
+    "This artifact has no such version.": "このアーティファクトにそのバージョンはありません。",
+    "No stored HTML for this version.": "このバージョンの HTML は保存されていません。",
+    "The stored HTML failed its integrity check.": (
+        "保存された HTML が整合性チェックに失敗しました。"
+    ),
+    "No such language.": "その言語には対応していません。",
+}
+
+
+def resolve_locale(value: str | None) -> str:
+    """The requested locale if supported, else the default; never anything else."""
+    return value if value in LOCALES else DEFAULT_LOCALE
+
+
+def lookup(locale: str, text: str) -> str:
+    """Plain (unescaped) shell text in the locale; unknown text stays as written."""
+    return JA.get(text, text) if locale == "ja" else text
+
+
+def translate(locale: str, text: str, **values: Any) -> Markup:
+    """Shell text in the locale as safe markup, with escaped placeholder values."""
+    return Markup(lookup(locale, text)).format(**values)  # noqa: S704 - catalog text only
+
+
+def translate_plural(locale: str, singular: str, plural: str, n: int, **values: Any) -> Markup:
+    return translate(locale, singular if n == 1 else plural, n=n, **values)
+
+
+def format_day(locale: str, dt: datetime | None) -> str:
+    if dt is None:
+        return ""
+    return f"{dt.year}年{dt.month}月{dt.day}日" if locale == "ja" else dt.strftime("%-d %b %Y")
+
+
+def format_when(locale: str, dt: datetime | None) -> str:
+    if dt is None:
+        return "なし" if locale == "ja" else "never"
+    if locale == "ja":
+        return f"{format_day(locale, dt)} {dt:%H:%M} UTC"
+    return dt.strftime("%Y-%m-%d %H:%M UTC")

@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% set section = "topics" %}
-{% block title %}Sources of {{ topic.title }}{% endblock %}
+{% block title %}{{ _("Sources of {title}", title=topic.title) }}{% endblock %}
 {% block main %}
-<p class="crumbs"><a href="/topics">Topics</a> / <a href="/topics/{{ topic.id }}">{{ topic.title }}</a></p>
-<h1>Source messages</h1>
-<p class="lede">The synchronized conversation behind this topic, oldest first, kept for provenance.</p>
+<p class="crumbs"><a href="/topics">{{ _("Topics") }}</a> / <a href="/topics/{{ topic.id }}">{{ topic.title }}</a></p>
+<h1>{{ _("Source messages") }}</h1>
+<p class="lede">{{ _("The synchronized conversation behind this topic, oldest first, kept for provenance.") }}</p>
 <ol class="messages">
   {% for e in messages %}
   <li class="message message-{{ e.role }}">
     <p class="message-head">
       <strong>{{ e.speaker or ("Hermes" if e.role == "assistant" else e.role) }}</strong>
       <time datetime="{{ e.source.timestamp.isoformat() if e.source.timestamp }}">{{ e.source.timestamp|when }}</time>
-      {% if e.source.url %}<a href="{{ e.source.url }}" rel="noreferrer">Open in Discord</a>{% endif %}
+      {% if e.source.url %}<a href="{{ e.source.url }}" rel="noreferrer">{{ _("Open in Discord") }}</a>{% endif %}
     </p>
     {% if e.text|length > 900 %}
     <details><summary class="message-text">{{ e.text[:600] }}…</summary><div class="message-text">{{ e.text }}</div></details>

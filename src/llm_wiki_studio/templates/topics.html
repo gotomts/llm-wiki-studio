@@ -1,15 +1,63 @@
 {% extends "base.html" %}
-{% from "_macros.html" import topic_entry %}
+{% from "_macros.html" import topic_entry with context %}
 {% set section = "topics" %}
-{% block title %}Topics{% endblock %}
+{% block title %}{{ _("Topics") }}{% endblock %}
 {% block main %}
-<h1>Topics</h1>
-<p class="lede">Each topic is one synchronized conversation thread and what it established, newest first.</p>
+<h1>{{ _("Topics") }}</h1>
+<p class="lede">{{ _("Each topic is one synchronized conversation thread and what it established, newest first.") }}</p>
+
+{% if knowledge_map.nodes %}
+{# A derived view of the stored Topic-Artifact links; the stock stays authoritative. #}
+<section class="map-section" aria-labelledby="map-h">
+  <h2 id="map-h">{{ _("Knowledge map") }}</h2>
+  <p class="map-intro">{{ _("Each box on the left is a topic from one conversation; each box on the right is a visual artifact. Lines are stored links, so topics that share an artifact meet there.") }}</p>
+  <ul class="map-legend">
+    <li><span class="swatch swatch-topic"></span>{{ _("Topic") }}</li>
+    <li><span class="swatch swatch-artifact"></span>{{ _("Artifact") }}</li>
+    <li><span class="swatch swatch-edge"></span>{{ _("Stored link") }}</li>
+  </ul>
+  <div class="map-viewport" role="region" aria-labelledby="map-h" tabindex="0">
+    <svg class="knowledge-map" viewBox="0 0 {{ knowledge_map.width }} {{ knowledge_map.height }}" width="{{ knowledge_map.width }}" height="{{ knowledge_map.height }}" role="group" aria-label="{{ _('Knowledge map: topics on the left, artifacts on the right') }}">
+      {% for c in knowledge_map.clusters %}<rect class="map-cluster" x="2" y="{{ c.y - 6 }}" width="{{ knowledge_map.width - 4 }}" height="{{ c.height + 12 }}" rx="8"/>{% endfor %}
+      {% for e in knowledge_map.edges %}<path class="map-edge" d="{{ e.path }}"/>{% endfor %}
+      {% for n in knowledge_map.nodes %}
+      <a class="map-node map-{{ n.kind }}" href="{{ n.href }}" aria-label="{{ _('Topic: {title}', title=n.title) if n.kind == 'topic' else _('Artifact: {title}', title=n.title) }}">
+        <title>{{ n.title }}</title>
+        {% set h = knowledge_map.node_height %}
+        <rect x="{{ n.x }}" y="{{ n.y }}" width="{{ knowledge_map.node_width }}" height="{{ h }}" rx="{{ h // 2 if n.kind == 'topic' else 4 }}"/>
+        <text x="{{ n.x + 14 }}" y="{{ n.y + h // 2 }}" dominant-baseline="central">{{ n.label }}</text>
+      </a>
+      {% endfor %}
+    </svg>
+  </div>
+  <h3 class="map-text-h">{{ _("The map as a list") }}</h3>
+  <ol class="map-text">
+    {% for c in knowledge_map.clusters %}
+    <li>
+      <ul class="plain">
+        {% for topic, arts in c.topics %}
+        <li><span class="kind">{{ _("Topic") }}</span> <a href="/topics/{{ topic.id }}">{{ topic.title }}</a>
+          {% if arts %}→ {% for a in arts %}<a href="/artifacts/{{ a.id }}">{{ a.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ _("(no artifacts yet)") }}{% endif %}</li>
+        {% endfor %}
+        {% for a, linked in c.artifacts if linked|length != 1 %}
+        <li><span class="kind">{{ _("Shared artifact") if linked else _("Artifact") }}</span> <a href="/artifacts/{{ a.id }}">{{ a.title }}</a>
+          {% if linked %}← {% for topic in linked %}<a href="/topics/{{ topic.id }}">{{ topic.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ _("(not linked to a topic)") }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
 {% if topics %}
-<ul class="topic-list">
-  {% for view in topics %}{{ topic_entry(view) }}{% endfor %}
-</ul>
+<section aria-labelledby="all-topics-h">
+  <h2 id="all-topics-h">{{ _("All topics") }}</h2>
+  <ul class="topic-list">
+    {% for view in topics %}{{ topic_entry(view) }}{% endfor %}
+  </ul>
+</section>
 {% else %}
-<p>No topics yet. Run <code>llm-wiki-studio sync</code> to bring in the configured Discord threads.</p>
+<p>{{ _("No topics yet. Run <code>llm-wiki-studio sync</code> to bring in the configured Discord threads.") }}</p>
 {% endif %}
 {% endblock %}
