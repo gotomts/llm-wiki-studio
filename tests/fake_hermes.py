@@ -22,6 +22,81 @@ def option(name: str) -> str | None:
     return args[args.index(name) + 1] if name in args else None
 
 
+def profile(argv: list[str]) -> None:
+    """`hermes mcp add|remove` and `hermes config get|set|unset` on $HERMES_HOME/config.json.
+
+    Prompts and exit codes follow the real CLI: `mcp add` asks to enable the probed tools
+    (or, with FAKE_HERMES_MODE=probe-fail, whether to save a disabled entry anyway) and
+    `mcp remove` asks to confirm; an unset key makes `config get` exit 1.
+    """
+    path = Path(os.environ["HERMES_HOME"]) / "config.json"
+    config = json.loads(path.read_text()) if path.exists() else {}
+
+    def walk(key: str, create: bool = False) -> tuple[dict, str]:  # type: ignore[type-arg]
+        *parents, leaf = key.split(".")
+        node = config
+        for part in parents:
+            if create:
+                node = node.setdefault(part, {})
+            elif not isinstance(node.get(part), dict):
+                return {}, leaf
+            else:
+                node = node[part]
+        return node, leaf
+
+    action = argv[:2]
+    if action == ["config", "get"]:
+        node, leaf = walk(argv[2])
+        if leaf not in node:
+            print(f"Config key not set: {argv[2]}")
+            sys.exit(1)
+        print(json.dumps(node[leaf]))
+        return
+    if action == ["config", "set"]:
+        node, leaf = walk(argv[2], create=True)
+        node[leaf] = json.loads(argv[3])
+    elif action == ["config", "unset"]:  # like the real CLI, drops sections left empty
+        node, leaf = walk(argv[2])
+        node.pop(leaf, None)
+        parent = argv[2].split(".")[0]
+        if "." in argv[2] and config.get(parent) == {}:
+            del config[parent]
+    elif action == ["mcp", "add"]:
+        name = argv[2]
+        servers = config.setdefault("mcp_servers", {})
+        if name in servers:
+            print(f"Server '{name}' already exists. Overwrite? [y/N]: Cancelled.")
+            return
+        env_start, args_start = argv.index("--env"), argv.index("--args")
+        entry = {
+            "command": argv[argv.index("--command") + 1],
+            "args": argv[args_start + 1 :],
+            "env": dict(kv.split("=", 1) for kv in argv[env_start + 1 : args_start]),
+        }
+        answer = sys.stdin.readline().strip().lower()
+        if mode == "probe-fail":
+            if answer in ("y", "yes"):
+                servers[name] = {**entry, "enabled": False}
+        elif answer in ("", "y", "yes"):
+            servers[name] = {**entry, "enabled": True}
+        else:
+            print("Cancelled.")
+    elif action == ["mcp", "remove"]:
+        servers = config.get("mcp_servers", {})
+        if argv[2] not in servers:
+            print(f"Server '{argv[2]}' not found in config.")
+            sys.exit(1)
+        if sys.stdin.readline().strip().lower() not in ("", "y", "yes"):
+            return
+        del servers[argv[2]]
+        if not servers:
+            del config["mcp_servers"]
+    else:
+        print(f"unexpected arguments: {argv}", file=sys.stderr)
+        sys.exit(64)
+    path.write_text(json.dumps(config))
+
+
 if mode == "slow":
     time.sleep(30)
 if mode == "crash":
@@ -67,6 +142,8 @@ elif args[:1] == ["chat"]:
     print(json.dumps({"type": "system", "subtype": "init", "session_id": ""}))
     print(json.dumps(result))
     print(f"\nsession_id: {session_id}")
+elif args[:1] in (["mcp"], ["config"]):
+    profile(args)
 else:
     print(f"unexpected arguments: {args}", file=sys.stderr)
     sys.exit(64)

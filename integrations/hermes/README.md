@@ -1,18 +1,50 @@
 # Hermes integration
 
 LLM Wiki Studio integrates with [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-through two supported boundaries only. It never edits Hermes configuration, profiles,
-memory or skills itself.
+through supported boundaries only: the Hermes CLI, its native MCP client and skills. It never
+edits Hermes configuration, profiles, memory or skills on its own; the memory protocol is
+enabled only by an explicit command naming one Hermes home.
 
 | Direction | Boundary | What happens |
 | --- | --- | --- |
 | Hermes → Studio (knowledge) | `hermes sessions list` / `hermes sessions export --redact` | `llm-wiki-studio sync` reads the configured Discord threads and curates topics. |
 | Hermes → Studio (artifacts) | the `llm-wiki-studio-artifacts` skill in this folder | When asked for a visual HTML explanation, Hermes stores it with `llm-wiki-studio artifact add` and replies with the Studio URL. |
+| Hermes ↔ Studio (memory) | the `llm_wiki_studio` MCP stdio server and the `llm-wiki-memory` skill | Hermes recalls wiki knowledge before answering, captures meaningful turns afterwards and curates now and then. |
 
 Studio's own curation calls (`hermes chat --source tool`) are recorded and excluded from
 synchronization, so Studio never ingests its own output.
 
-## Install the skill
+## Enable the memory protocol
+
+The profile owner runs these; each names the Hermes home it changes and nothing else.
+
+```sh
+llm-wiki-studio hermes status  --hermes-home "$HOME/.hermes/profiles/<name>"
+llm-wiki-studio hermes enable  --hermes-home "$HOME/.hermes/profiles/<name>"
+llm-wiki-studio hermes disable --hermes-home "$HOME/.hermes/profiles/<name>"
+```
+
+`enable` runs in the Studio environment (its Python and `LLM_WIKI_STUDIO_DATA_DIR`) and adds:
+
+1. the `llm_wiki_studio` MCP server with `hermes mcp add`, which also checks that it starts. Its
+   entry runs `<python> -m llm_wiki_studio.cli mcp` with `LLM_WIKI_STUDIO_DATA_DIR` and
+   `LLM_WIKI_STUDIO_CURATOR` in its `env`, because Hermes hands MCP servers a filtered
+   environment. Hermes registers the tools as `mcp__llm_wiki_studio__memory_recall` and so on;
+2. the `llm-wiki-memory` skill (`src/llm_wiki_studio/hermes_skills/`) as a local skill under
+   `skills/llm-wiki-studio/`;
+3. `llm-wiki-memory` in `skills.auto_load` with `hermes config set`, so every new session
+   starts with the protocol.
+
+Running it again changes nothing. An MCP server or skill of the same name that Studio did not
+write is reported as `foreign` and left alone. `disable` removes exactly these three entries,
+keeps every other server, skill and `auto_load` name, and reads the state back; after it no
+Studio process, tool or protocol is loaded. Studio does not replace Hermes built-in memory in
+either state.
+
+The skill passes the real session id (`${HERMES_SESSION_ID}`) to `memory_capture`. Curation by
+`LLM_WIKI_STUDIO_CURATOR=hermes` runs as hidden `tool` sessions, which are never captured.
+
+## Install the artifacts skill
 
 These steps change the Hermes profile, so the profile owner runs them; Studio never does.
 

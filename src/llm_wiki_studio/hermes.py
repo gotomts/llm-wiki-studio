@@ -14,6 +14,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 STATUS_TIMEOUT = 30.0
@@ -147,6 +148,39 @@ class HermesClient:
         return HermesAnswer(
             text=str(result.get("text") or ""), session_id=result.get("session_id") or None
         )
+
+    # -- profile configuration, only through `hermes config` and `hermes mcp` ----------
+
+    def config_get(self, key: str) -> Any:
+        """The value at a dotted config key, or None when it is not set."""
+        try:
+            out = self._run(["config", "get", key, "--json"], min(self.timeout, STATUS_TIMEOUT))
+        except HermesError as exc:
+            if "Config key not set" in str(exc):
+                return None
+            raise
+        try:
+            return json.loads(out)
+        except json.JSONDecodeError as exc:
+            raise HermesError(f"hermes config get {key} returned no JSON") from exc
+
+    def config_set(self, key: str, value: Any) -> None:
+        self._run(["config", "set", key, json.dumps(value)], self.timeout)
+
+    def config_unset(self, key: str) -> None:
+        self._run(["config", "unset", key], self.timeout)
+
+    def mcp_add(self, name: str, command: str, args: Sequence[str], env: Mapping[str, str]) -> None:
+        """`hermes mcp add` probes the server, then asks to enable its tools: all of them."""
+        assignments = [f"{key}={value}" for key, value in env.items()]
+        self._run(
+            ["mcp", "add", name, "--command", command, "--env", *assignments, "--args", *args],
+            self.timeout,
+            stdin="y\n",
+        )
+
+    def mcp_remove(self, name: str) -> None:
+        self._run(["mcp", "remove", name], self.timeout, stdin="y\n")
 
     def list_sessions(self, *, source: str, limit: int) -> list[SessionRow]:
         args = ["sessions", "list", "--source", source, "--limit", str(limit)]

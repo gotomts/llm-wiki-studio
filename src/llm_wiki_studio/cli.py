@@ -1,5 +1,5 @@
 """Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall and the agent memory MCP server."""
+retrieve, recall, the agent memory MCP server and its Hermes enablement."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from pydantic import ValidationError
 
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import PREFIX, Settings
+from llm_wiki_studio.hermes import HermesClient, HermesError
+from llm_wiki_studio.hermes_integration import HermesIntegration, IntegrationError
 from llm_wiki_studio.lifecycle import MAX_BATCH, CurationLimitError, TurnInput
 from llm_wiki_studio.models import SourceRef, SyncRun
 from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
@@ -173,6 +175,18 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         "mcp",
         help="serve the agent memory tools over MCP stdio (needs LLM_WIKI_STUDIO_DATA_DIR)",
     )
+    hermes = sub.add_parser("hermes", help="enable the memory protocol in one Hermes home")
+    hermes.add_argument(
+        "action",
+        choices=["enable", "disable", "status"],
+        help="enable or disable the Studio MCP server and protocol skill, or show their status",
+    )
+    hermes.add_argument(
+        "--hermes-home",
+        required=True,
+        type=Path,
+        help="the Hermes home (profile directory) to change; never assumed",
+    )
     return parser
 
 
@@ -189,6 +203,19 @@ def _recall(studio: Studio, args: argparse.Namespace) -> None:
         print(found.model_dump_json())
     else:
         print(studio.recall.retrieve(RecallQuery(**query)).model_dump_json())
+
+
+def _hermes(studio: Studio, args: argparse.Namespace) -> None:
+    settings = studio.settings
+    integration = HermesIntegration(
+        HermesClient(
+            settings.hermes_command, home=args.hermes_home, timeout=settings.hermes_timeout
+        ),
+        data_dir=settings.data_dir,
+        curator=settings.curator,
+    )
+    status = getattr(integration, args.action)()
+    print(status.model_dump_json())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -225,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
             print(studio.graph.wiki().model_dump_json())
         elif args.command in ("retrieve", "recall"):
             _recall(studio, args)
+        elif args.command == "hermes":
+            _hermes(studio, args)
         elif args.command == "mcp":
             from llm_wiki_studio.mcp_server import create_server
             from llm_wiki_studio.memory import MemoryService
@@ -243,7 +272,15 @@ def main(argv: list[str] | None = None) -> int:
             uvicorn.run(
                 create_app(studio, sync_interval=args.sync_interval), host=args.host, port=args.port
             )
-    except (SyncError, ArtifactError, CurationLimitError, ValidationError, OSError) as exc:
+    except (
+        SyncError,
+        ArtifactError,
+        CurationLimitError,
+        HermesError,
+        IntegrationError,
+        ValidationError,
+        OSError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
