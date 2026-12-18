@@ -8,10 +8,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -40,6 +40,7 @@ from llm_wiki_studio.models import (
     SyncRun,
     Topic,
 )
+from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.topic_map import build_map, build_topic_map, source_anchor
 
@@ -383,6 +384,44 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         names = {n.key: n.name for n in graph.nodes}
         return render(request, "graph.html", graph=graph, drawing=draw_wiki(graph), names=names)
 
+    @app.get("/recall", response_class=HTMLResponse)
+    def recall_page(
+        request: Request,
+        q: str = "",
+        strategy: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI copies defaults
+        top_k: str = "5",
+        days_back: str = "7",
+        budget: str = "1000",
+        history: str = "",
+    ) -> HTMLResponse:
+        form = {
+            "q": q,
+            "strategies": strategy or list(STRATEGIES),
+            "top_k": top_k,
+            "days_back": days_back,
+            "budget": budget,
+            "history": bool(history),
+        }
+        found = None
+        if q.strip():
+            try:
+                query = ContextQuery.model_validate(
+                    {
+                        "query": q,
+                        "strategies": form["strategies"],
+                        "top_k": top_k,
+                        "days_back": days_back,
+                        "token_budget": budget,
+                        "include_history": bool(history),
+                    }
+                )
+            except ValidationError as exc:
+                raise HTTPException(422, "This recall request is not valid.") from exc
+            found = studio.recall.context(query, record=False)  # diagnostics never record
+        return render(
+            request, "recall.html", form=form, strategies=STRATEGIES, recall=found, query=q
+        )
+
     @app.get("/captures", response_class=HTMLResponse)
     def chronicle(request: Request) -> HTMLResponse:
         return render(
@@ -530,6 +569,14 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     @app.get("/api/search")
     def api_search(q: str) -> Any:
         return _dump(stock.search(q))
+
+    @app.post("/api/retrieve")
+    def api_retrieve(body: RecallQuery) -> Any:
+        return _dump(studio.recall.retrieve(body))
+
+    @app.post("/api/recall")
+    def api_recall(body: ContextQuery) -> Any:
+        return _dump(studio.recall.context(body))
 
     @app.get("/api/status")
     def api_status() -> Any:

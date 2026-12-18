@@ -33,6 +33,10 @@ runs on the same computer as Hermes, without authentication, listening on loopba
 - **Links the wiki.** Explicit `[[wikilinks]]` between compiled notes become forward links,
   backlinks and two-hop neighborhoods, with dead links, orphan notes and graph statistics on a
   Japanese/English graph page and in JSON. See [Linked graph](#linked-graph).
+- **Recalls within a budget.** The engine's keyword, graph-neighborhood and temporal strategies,
+  fused deterministically, rank current compiled notes and chronicle days with their strategies,
+  scores, memory strength and Studio provenance, and assemble them into a context block that
+  never exceeds a requested token budget. See [Retrieval and recall](#retrieval-and-recall).
 
 ## Quickstart
 
@@ -64,6 +68,8 @@ The CLI behind those targets:
 | `llm-wiki-studio graph update` | Incremental graph update: re-read vault files changed since the last update |
 | `llm-wiki-studio graph rebuild` | Rebuild the vault from the records, then the link graph from the whole vault |
 | `llm-wiki-studio graph health` | Print compiled notes, links, dead links, orphans and statistics as JSON |
+| `llm-wiki-studio retrieve QUERY [--strategy S]... [--top-k N] [--days-back D] [--history]` | Rank current notes and chronicle days for a query; prints results with `via`, score, strength and provenance as JSON |
+| `llm-wiki-studio recall QUERY [...] [--budget TOKENS]` | The same results assembled into a context block within the token budget, as JSON |
 
 The same registration is available over HTTP: `POST /api/artifacts` with a JSON body
 `{"key", "title", "description", "html", "topic_ids", "source", "source_type"}`. Capture and
@@ -72,7 +78,9 @@ curation are `POST /api/captures` with `{"source", "session_id", "turn_id", "use
 back with `GET /api/captures[/{id}]` and `GET /api/notes[/{key}]`. The link graph is
 `GET /api/graph` (nodes, explicit links, dead links, orphans and statistics) and
 `GET /api/notes/{key}/graph` (explicit links, backlinks and two-hop neighbors); `POST
-/api/graph/update` and `POST /api/graph/rebuild` maintain it.
+/api/graph/update` and `POST /api/graph/rebuild` maintain it. Retrieval is `POST /api/retrieve`
+with `{"query", "strategies", "top_k", "days_back", "include_history"}`, and recall is `POST
+/api/recall` with the same fields plus `"token_budget"`.
 
 ### Configuration
 
@@ -201,6 +209,35 @@ rebuildable like the vault itself.
 - **Views.** `/graph` draws the whole graph and lists the same notes, links, dead links and
   orphans; each note page draws and lists its links, backlinks and two-hop neighbors. The
   Topic–Artifact map and the topic's current-knowledge map stay separate owner-specific views.
+
+## Retrieval and recall
+
+Retrieval runs llmwiki-harness's own `Retriever`: `keyword` (the vault index; CJK runs match as
+bigrams), `graph` (forward links, backlinks and links of links around keyword seeds) and
+`temporal` (chronicle days inside a `days_back` window), fused with Reciprocal Rank Fusion when
+more than one strategy finds something. No semantic or vector strategy exists in this baseline.
+
+- **Explainability.** Each result has its engine path, title, snippet, score, `via` (the
+  strategies that found it), memory strength (`null` if never recalled) and provenance: the
+  canonical note, the captured turns behind it, their topics and source links, and the Studio
+  pages for each.
+- **Current authority.** Engine results are checked against the records. A path must name a
+  current compiled note in its current folder, or a chronicle day with captured turns; title,
+  text and provenance come from the current revision. A note found only through superseded
+  text, or reached only from such a note or a stale vault file, is left out, as is a chronicle
+  turn whose every compiled revision has been superseded. `include_history` adds superseded
+  revisions to each note, marked "Superseded, not current" in the context; it is off by default.
+- **Token budget.** The context block is measured as a whole with the engine's own
+  `estimate_tokens` and never exceeds `token_budget`. Results go in ranked order; the first that
+  does not fit whole is cut at its text, never at its `Source:` marker, and assembly stops. No
+  result means an empty context, never a made-up memory.
+- **Memory strength.** `retrieve` records recall in the engine's memory-strength table for the
+  results it returns, `recall` for the results the context holds. A recalled note then outranks
+  an equally relevant one that was never used. Strength is derived engine metadata: note records
+  and their history never change.
+- **Diagnostics.** `/recall` shows the query tokens, strategies, fused results, provenance and
+  the exact context block in Japanese or English. It never records recall, and neither does the home
+  search of topics and artifacts, which is otherwise unchanged.
 
 ## Hermes integration
 

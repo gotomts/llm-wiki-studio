@@ -43,7 +43,7 @@ code { font-size: 0.92em; background: var(--sheet); border: 1px solid var(--rule
 .masthead { background: var(--sheet); border-bottom: 1px solid var(--rule); }
 .masthead-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem; padding-block: 0.8rem; }
 .brand { color: var(--ink); font-weight: 700; text-decoration: none; letter-spacing: -0.01em; }
-.primary { display: flex; gap: 1.25rem; }
+.primary { display: flex; flex-wrap: wrap; gap: 0.2rem 1.25rem; }
 .primary a { color: var(--muted); text-decoration: none; padding-block: 0.2rem; border-bottom: 2px solid transparent; }
 .primary a[aria-current="page"], .primary a:hover { color: var(--ink); border-bottom-color: var(--ink); }
 .quick-search { display: flex; gap: 0.4rem; margin-left: auto; min-width: 0; }
@@ -248,6 +248,21 @@ details > summary.message-text { cursor: pointer; }
 
 .footer { border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.9rem; padding-block: 1rem 2rem; }
 .footer p { margin: 0; }
+
+/* Recall diagnostics */
+.recall-form { max-width: 52rem; display: grid; gap: 0.75rem; }
+.recall-form p, .recall-form fieldset { margin: 0; }
+.recall-query { display: grid; gap: 0.3rem; }
+.recall-query input { width: 100%; min-width: 0; }
+.recall-form fieldset { border: 1px solid var(--rule); border-radius: 4px; display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; }
+.recall-numbers { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; }
+.recall-numbers input[type="number"] { width: 6rem; }
+.recall-form button { justify-self: start; }
+.recall-results { padding-left: 1.4rem; margin: 0; max-width: 52rem; }
+.recall-results > li { padding: 0.9rem 0; border-top: 1px solid var(--rule); }
+.recall-snippet { font-family: var(--serif); margin: 0.2rem 0 0.6rem; max-width: var(--measure); overflow-wrap: anywhere; }
+.recall-facts dd, .recall-facts a { overflow-wrap: anywhere; min-width: 0; }
+.recall-context { max-width: 52rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; font-size: 0.9rem; }
 
 @media (max-width: 52rem) {
   .topic-layout, .artifact-facts { grid-template-columns: 1fr; }

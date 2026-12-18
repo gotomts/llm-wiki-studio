@@ -303,6 +303,55 @@ JA: dict[str, str] = {
     "Link map": "リンクマップ",
     "Link map of {title}": "{title} のリンクマップ",
     "Open the wiki graph": "Wiki グラフを開く",
+    # recall diagnostics
+    "Recall diagnostics": "想起の診断",
+    "See what an agent would recall from the compiled wiki for a query: which strategies "
+    "found each note, how it ranks, where it comes from, and the exact context block within "
+    "a token budget. This page never records recall; memory strength changes only when an "
+    "agent recalls through the API or CLI.": (
+        "クエリに対してエージェントがコンパイル済み Wiki から何を想起するかを確認します。"
+        "各ノートを見つけた戦略、順位、出典、そしてトークン予算内に収めた正確なコンテキストを"
+        "表示します。このページは想起を記録しません。記憶の強さが変わるのは、"
+        "エージェントが API または CLI で想起したときだけです。"
+    ),
+    "Search query": "検索クエリ",
+    "Strategies": "戦略",
+    "Results": "件数",
+    "Days back": "遡る日数",
+    "Token budget": "トークン予算",
+    "Include superseded history": "置き換え済みの履歴も含める",
+    "Recall": "想起",
+    'Recall for "{query}"': "「{query}」の想起",
+    "Fusion": "統合",
+    "Reciprocal rank fusion": "Reciprocal Rank Fusion（順位の逆数で統合）",
+    "None (one strategy found results)": "なし（結果を返した戦略は 1 つ）",
+    "Query tokens": "クエリのトークン",
+    "Fused results": "統合した結果",
+    "compiled note": "コンパイル済みノート",
+    "chronicle day": "クロニクルの日",
+    "in context": "コンテキストに含む",
+    "Found by": "見つけた戦略",
+    "Score": "スコア",
+    "Memory strength": "記憶の強さ",
+    "never recalled": "未想起",
+    "Engine path": "エンジン上のパス",
+    "Provenance": "出典",
+    "Superseded history": "置き換え済みの履歴",
+    "Context block": "コンテキスト",
+    "{used} of {budget} tokens, {n} of {total} results. This is the exact text an agent "
+    "would receive.": (
+        "{budget} トークン中 {used} トークン、{total} 件中 {n} 件。"
+        "これがエージェントに渡る正確なテキストです。"
+    ),
+    "No result fits the token budget, so the context is empty.": (
+        "トークン予算に収まる結果がないため、コンテキストは空です。"
+    ),
+    "Nothing was recalled": "何も想起されませんでした",
+    "No current compiled note or chronicle turn matches this query with these strategies. "
+    "The context is empty; nothing is made up.": (
+        "この戦略では、クエリに一致する現行のノートもクロニクルの発言もありません。"
+        "コンテキストは空で、何も作り出していません。"
+    ),
     # status
     "Studio reads {source} sessions from Hermes and keeps only the configured threads and "
     "channels.": (
@@ -337,6 +386,7 @@ JA: dict[str, str] = {
     "No such language.": "その言語には対応していません。",
     "No compiled note with this address.": "このアドレスのノートはありません。",
     "No captured turn with this address.": "このアドレスの発言はありません。",
+    "This recall request is not valid.": "この想起リクエストは正しくありません。",
 }
 
 

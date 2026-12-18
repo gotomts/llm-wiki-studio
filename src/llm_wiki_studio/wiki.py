@@ -66,7 +66,9 @@ class WikiProjection:
         # past a few thousand notes.
         with ContextMemoryHarness(config=self._config()) as harness:
             harness.build_index(force=True)
-            results = harness.retrieve(query, top_k=top_k, strategies=["keyword"])
+            # The retriever, not `harness.retrieve`: browsing the stock is not agent recall
+            # and must not raise memory strength.
+            results = harness.retriever.retrieve(query, top_k=top_k, strategies=["keyword"])
         names: list[str] = []
         for result in results:
             path = Path(str(result.get("path", "")))

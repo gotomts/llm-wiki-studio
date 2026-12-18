@@ -233,6 +233,7 @@ NAV = (
     ">Notes</a>",
     ">Chronicle</a>",
     ">Graph</a>",
+    ">Recall</a>",
 )
 # One shell phrase per page and locale; stored content never appears in this table.
 SHELL = {
@@ -247,6 +248,7 @@ SHELL = {
     "/notes": ("まだノートはありません", "No compiled notes yet"),
     "/captures": ("まだ記録された発言はありません", "No turns captured yet"),
     "/graph": ("Wiki グラフ", "Wiki graph"),
+    "/recall": ("想起の診断", "Recall diagnostics"),
     "/no-such-page": ("見つかりません", "Not found"),
 }
 
