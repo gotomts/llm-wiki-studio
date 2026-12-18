@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% set section = "status" %}
-{% block title %}Sync status{% endblock %}
+{% block title %}{{ _("Sync status") }}{% endblock %}
 {% block main %}
-<h1>Sync status</h1>
-<p class="lede">Studio reads {{ settings.sync_source|capitalize }} sessions from Hermes and keeps only the configured threads and channels.</p>
+<h1>{{ _("Sync status") }}</h1>
+<p class="lede">{{ _("Studio reads {source} sessions from Hermes and keeps only the configured threads and channels.", source=settings.sync_source|capitalize) }}</p>
 <dl class="facts">
-  <dt>Threads and channels</dt><dd>{{ settings.sync_chat_ids|join(", ") or "None configured" }}</dd>
-  <dt>Summaries written by</dt><dd>{{ "Hermes" if settings.curator == "hermes" else "Deterministic extraction" }}</dd>
-  <dt>Last sync</dt>
+  <dt>{{ _("Threads and channels") }}</dt><dd>{{ settings.sync_chat_ids|join(", ") or _("None configured") }}</dd>
+  <dt>{{ _("Summaries written by") }}</dt><dd>{{ "Hermes" if settings.curator == "hermes" else _("Deterministic extraction") }}</dd>
+  <dt>{{ _("Last sync") }}</dt>
   <dd>
     {% if last_sync %}
-    {{ last_sync.finished_at|when }}: {{ last_sync.listed }} listed, {{ last_sync.matched }} matched, {{ last_sync.changed }} changed, {{ last_sync.curated }} summarized, {{ last_sync.excluded }} excluded.
-    {% else %}Not run yet.{% endif %}
+    {{ _("{when}: {listed} listed, {matched} matched, {changed} changed, {curated} summarized, {excluded} excluded.", when=last_sync.finished_at|when, listed=last_sync.listed, matched=last_sync.matched, changed=last_sync.changed, curated=last_sync.curated, excluded=last_sync.excluded) }}
+    {% else %}{{ _("Not run yet.") }}{% endif %}
   </dd>
 </dl>
 {% if last_sync and last_sync.errors %}
-<h2>Problems in the last sync</h2>
+<h2>{{ _("Problems in the last sync") }}</h2>
 <ul class="plain problems">{% for e in last_sync.errors %}<li>{{ e }}</li>{% endfor %}</ul>
 {% endif %}
 {% endblock %}

@@ -6,10 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from llm_wiki_studio.artifacts import ArtifactInput
+from llm_wiki_studio.i18n import LOCALE_COOKIE
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.web import create_app
 from tests.conftest import CURATION, FakeHermes, with_settings
-from tests.synthetic import ATLAS_THREAD
+from tests.synthetic import ATLAS_THREAD, OTHER_THREAD, atlas_messages, session
 
 TOPIC = f"discord-{ATLAS_THREAD}"
 V1 = b"<!DOCTYPE html><html><body><svg><text>Atlas map v1</text></svg></body></html>"
@@ -34,6 +35,11 @@ def client(studio: Studio, fake_hermes: FakeHermes) -> TestClient:
     return TestClient(create_app(studio))
 
 
+def english(client: TestClient) -> TestClient:
+    client.cookies.set(LOCALE_COOKIE, "en")
+    return client
+
+
 def test_home_is_stock_first(client: TestClient) -> None:
     page = client.get("/").text
     assert CURATION["title"] in page
@@ -44,7 +50,7 @@ def test_home_is_stock_first(client: TestClient) -> None:
 
 
 def test_topic_page_answers_what_is_known_and_where_it_came_from(client: TestClient) -> None:
-    page = client.get(f"/topics/{TOPIC}").text
+    page = english(client).get(f"/topics/{TOPIC}").text
     assert CURATION["summary"] in page
     assert "Artifacts are versioned and never overwritten." in page
     assert '/artifacts/atlas-architecture"' in page
@@ -63,7 +69,7 @@ def test_search_combines_topics_and_artifacts(client: TestClient) -> None:
     assert f"/topics/{TOPIC}" in page
     assert "/artifacts/atlas-architecture" in page  # the topic hit shows its artifacts
     assert EVIDENCE_ONLY in page  # the query echo only
-    assert "No matches" in client.get("/search", params={"q": "zzzqqq"}).text
+    assert "No matches" in english(client).get("/search", params={"q": "zzzqqq"}).text
 
 
 def test_artifact_library_and_detail(client: TestClient) -> None:
@@ -82,7 +88,7 @@ def test_artifact_library_and_detail(client: TestClient) -> None:
 
 
 def test_previous_versions_stay_viewable(client: TestClient) -> None:
-    page = client.get("/artifacts/atlas-architecture", params={"version": 1}).text
+    page = english(client).get("/artifacts/atlas-architecture", params={"version": 1}).text
     assert 'src="/artifacts/atlas-architecture/versions/1/content"' in page
     assert "Version 2 is current" in page
     assert client.get("/artifacts/atlas-architecture/versions/1/content").content == V1
@@ -162,7 +168,7 @@ def test_cross_origin_writes_and_unknown_hosts_are_refused(client: TestClient) -
 def test_sync_status_is_secondary(client: TestClient) -> None:
     home = client.get("/").text
     assert 'href="/status"' in home
-    status = client.get("/status").text
+    status = english(client).get("/status").text
     assert "Last sync" in status and "1 matched" in status
     assert client.get("/api/status").json()["matched"] == 1
 
@@ -198,3 +204,190 @@ def test_tailscale_funnel_requests_are_refused(client: TestClient, value: str) -
     )
     assert refused.status_code == 403
     assert client.get("/api/artifacts/via-funnel", headers=tailnet).status_code == 404
+
+
+# -- Japanese / English shell ------------------------------------------------
+
+PAGES = (
+    "/",
+    "/topics",
+    f"/topics/{TOPIC}",
+    f"/topics/{TOPIC}/sources",
+    "/artifacts",
+    "/artifacts/atlas-architecture",
+    "/search?q=diagram",
+    "/status",
+    "/no-such-page",
+)
+NAV = ('class="brand" href="/">LLM Wiki Studio</a>', ">Topics</a>", ">Artifacts</a>")
+# One shell phrase per page and locale; stored content never appears in this table.
+SHELL = {
+    "/": ("最近の更新", "Recently updated"),
+    "/topics": ("ナレッジマップ", "Knowledge map"),
+    f"/topics/{TOPIC}": ("決定事項", "Decided"),
+    f"/topics/{TOPIC}/sources": ("元のメッセージ", "Source messages"),
+    "/artifacts": ("現在のバージョンで開きます", "Each opens at its current version"),
+    "/artifacts/atlas-architecture": ("バージョン履歴", "Versions"),
+    "/search?q=diagram": ("の検索結果", "Results for"),
+    "/status": ("前回の同期", "Last sync"),
+    "/no-such-page": ("見つかりません", "Not found"),
+}
+
+
+def test_japanese_is_the_default_shell(client: TestClient) -> None:
+    for path, (ja, en) in SHELL.items():
+        page = client.get(path).text
+        assert '<html lang="ja">' in page
+        assert ja in page, path
+        assert en not in page, path
+
+
+def test_every_page_offers_the_language_switch_and_keeps_english_nav(client: TestClient) -> None:
+    for path in PAGES:
+        for locale in ("ja", "en"):
+            client.cookies.set(LOCALE_COOKIE, locale)
+            page = client.get(path).text
+            assert 'href="/locale/ja?next=' in page and 'href="/locale/en?next=' in page, path
+            assert all(label in page for label in NAV), path
+
+
+def test_switching_language_persists_across_pages(client: TestClient) -> None:
+    switched = client.get("/locale/en", params={"next": f"/topics/{TOPIC}"}, follow_redirects=False)
+    assert switched.status_code == 303
+    assert switched.headers["location"] == f"/topics/{TOPIC}"
+    cookie = switched.headers["set-cookie"].lower()
+    assert f"{LOCALE_COOKIE}=en" in cookie
+    assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=" in cookie
+    for path, (ja, en) in SHELL.items():
+        page = client.get(path).text  # the cookie, not a query parameter, carries the choice
+        assert '<html lang="en">' in page and en in page and ja not in page, path
+    back = client.get("/locale/ja", params={"next": "/search?q=atlas"}, follow_redirects=False)
+    assert back.headers["location"] == "/search?q=atlas"
+    assert '<html lang="ja">' in client.get("/").text
+
+
+def test_switch_links_return_to_the_current_page(client: TestClient) -> None:
+    page = client.get("/search", params={"q": "a&b"}).text
+    assert 'href="/locale/en?next=/search%3Fq%3Da%2526b"' in page
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["https://evil.example/", "//evil.example/x", "/\\evil.example", "javascript:alert(1)", ""],
+)
+def test_switch_never_redirects_off_site(client: TestClient, target: str) -> None:
+    switched = client.get("/locale/en", params={"next": target}, follow_redirects=False)
+    assert switched.headers["location"] == "/"
+
+
+def test_unknown_locales_are_refused_or_ignored(client: TestClient) -> None:
+    refused = client.get("/locale/fr", follow_redirects=False)
+    assert refused.status_code == 404
+    assert "set-cookie" not in refused.headers
+    for bogus in ("fr", "EN", "ja-JP", "x" * 200):
+        client.cookies.set(LOCALE_COOKIE, bogus)
+        assert '<html lang="ja">' in client.get("/topics").text
+
+
+def test_stored_content_is_never_translated(client: TestClient) -> None:
+    stored = (
+        CURATION["title"],
+        CURATION["summary"],
+        "Artifacts are versioned and never overwritten.",
+        "Atlas architecture diagram",
+        "Visual map of the stock pipeline",
+    )
+    for locale in ("ja", "en"):
+        client.cookies.set(LOCALE_COOKIE, locale)
+        topic = client.get(f"/topics/{TOPIC}").text
+        assert all(text in topic for text in stored[:4])
+        assert stored[4] in client.get("/artifacts/atlas-architecture").text
+        assert EVIDENCE_ONLY in client.get(f"/topics/{TOPIC}/sources").text
+        content = client.get("/artifacts/atlas-architecture/versions/2/content")
+        assert content.content == V2
+
+
+def test_dates_follow_the_locale(client: TestClient) -> None:
+    ja = client.get("/").text
+    assert re.search(r"\d{4}年\d{1,2}月\d{1,2}日", ja)
+    status = client.get("/status").text
+    assert re.search(r"\d{4}年\d{1,2}月\d{1,2}日 \d{2}:\d{2} UTC", status)
+    en = english(client).get("/").text
+    assert re.search(r">\d{1,2} [A-Z][a-z]{2} \d{4}<", en)
+    assert "年" not in en
+
+
+# -- Knowledge map on the Topics surface -------------------------------------
+
+
+def svg(page: str) -> str:
+    found = re.search(r"<svg[^>]*knowledge-map.*?</svg>", page, re.S)
+    assert found is not None
+    return found.group(0)
+
+
+def test_topics_page_maps_a_single_topic_and_its_artifact(client: TestClient) -> None:
+    page = client.get("/topics").text
+    drawing = svg(page)
+    assert f'href="/topics/{TOPIC}"' in drawing
+    assert 'href="/artifacts/atlas-architecture"' in drawing
+    assert drawing.count('class="map-edge"') == 1
+    assert f'aria-label="トピック: {CURATION["title"]}"' in drawing
+    text = page.split('class="map-text"', 1)[1]  # the non-visual equivalent
+    assert f'href="/topics/{TOPIC}"' in text and 'href="/artifacts/atlas-architecture"' in text
+    en = english(client).get("/topics").text
+    assert f'aria-label="Topic: {CURATION["title"]}"' in svg(en)
+    assert "The map as a list" in en
+
+
+def test_topics_page_map_shows_only_stored_links(studio: Studio, fake_hermes: FakeHermes) -> None:
+    fake_hermes.write(
+        [
+            session("20260101_090000_abc12345", title="Atlas", messages=atlas_messages()),
+            session(
+                "20260102_090000_def67890",
+                title="Other",
+                thread=OTHER_THREAD,
+                thread_name="Other thread",
+                messages=atlas_messages(),
+            ),
+        ]
+    )
+    both = with_settings(studio, sync_chat_ids=(ATLAS_THREAD, OTHER_THREAD))
+    both.sync()
+    other = f"discord-{OTHER_THREAD}"
+    register = both.stock.artifacts.register
+    register(ArtifactInput(key="atlas-only", title="Atlas only", html=V1, topic_ids=[TOPIC]))
+    client = TestClient(create_app(both))
+    drawing = svg(client.get("/topics").text)
+    assert drawing.count('class="map-edge"') == 1  # same curated wording, still unrelated
+    assert f'href="/topics/{other}"' in drawing
+    register(ArtifactInput(key="shared", title="Shared", html=V2, topic_ids=[TOPIC, other]))
+    page = client.get("/topics").text
+    assert svg(page).count('class="map-edge"') == 3
+    text = page.split('class="map-text"', 1)[1]
+    assert 'href="/artifacts/shared"' in text
+
+
+def test_topics_page_without_stock_has_no_map(studio: Studio) -> None:
+    page = TestClient(create_app(studio)).get("/topics").text
+    assert "knowledge-map" not in page
+    assert "まだトピックがありません" in page
+
+
+def test_every_shell_string_has_a_japanese_translation() -> None:
+    from pathlib import Path
+
+    from llm_wiki_studio.i18n import JA
+
+    call = re.compile(r"(?<![\w.])_n?\(\s*([\"'])(.*?)\1(?:\s*,\s*([\"'])(.*?)\3)?", re.S)
+    folder = Path(__file__).parents[1] / "src" / "llm_wiki_studio" / "templates"
+    keys = {
+        key
+        for path in folder.glob("*.html")
+        for m in call.finditer(path.read_text())
+        for key in (m.group(2), m.group(4))
+        if key
+    }
+    assert len(keys) > 80
+    assert sorted(keys - JA.keys()) == []
