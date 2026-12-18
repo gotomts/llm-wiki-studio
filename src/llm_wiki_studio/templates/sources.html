@@ -7,7 +7,7 @@
 <p class="lede">{{ _("The synchronized conversation behind this topic, oldest first, kept for provenance.") }}</p>
 <ol class="messages">
   {% for e in messages %}
-  <li class="message message-{{ e.role }}">
+  <li class="message message-{{ e.role }}" id="{{ e.id|anchor }}">
     <p class="message-head">
       <strong>{{ e.speaker or ("Hermes" if e.role == "assistant" else e.role) }}</strong>
       <time datetime="{{ e.source.timestamp.isoformat() if e.source.timestamp }}">{{ e.source.timestamp|when }}</time>

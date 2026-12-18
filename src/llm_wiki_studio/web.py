@@ -36,7 +36,7 @@ from llm_wiki_studio.models import (
     Topic,
 )
 from llm_wiki_studio.studio import Studio
-from llm_wiki_studio.topic_map import build_map
+from llm_wiki_studio.topic_map import build_map, build_topic_map, source_anchor
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
@@ -53,6 +53,7 @@ templates.env.globals["_n"] = pass_context(
 templates.env.filters["when"] = pass_context(lambda ctx, dt: i18n.format_when(ctx["locale"], dt))
 templates.env.filters["day"] = pass_context(lambda ctx, dt: i18n.format_day(ctx["locale"], dt))
 templates.env.filters["kb"] = lambda n: f"{max(1, round(n / 1024))} KB"
+templates.env.filters["anchor"] = source_anchor
 
 STUDIO_CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; "
@@ -257,12 +258,14 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     @app.get("/topics/{topic_id}", response_class=HTMLResponse)
     def topic_page(request: Request, topic_id: str) -> HTMLResponse:
         topic = require_topic(topic_id)
+        evidence = stock.evidence(topic_id)
         return render(
             request,
             "topic.html",
             **topic_view(topic),
             related=stock.related_topics(topic),
-            source_count=len(stock.evidence(topic_id)),
+            source_count=len(evidence),
+            topic_map=build_topic_map(topic, evidence),
         )
 
     @app.get("/topics/{topic_id}/sources", response_class=HTMLResponse)

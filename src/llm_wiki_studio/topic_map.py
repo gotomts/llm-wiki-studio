@@ -1,18 +1,21 @@
-"""A derived, deterministic map of how topics connect through their artifacts.
+"""Derived, deterministic maps of the stock: navigation projections that are never stored.
 
-The map is a navigation projection of the structured stock and is never stored. Each
-conversation-sized topic and each visual artifact is a node; only real Topic-Artifact
-links become edges, so two topics relate on the map only by sharing an artifact.
+`build_map` draws how topics connect through their artifacts: each conversation-sized
+topic and each visual artifact is a node, and only real Topic-Artifact links become
+edges, so two topics relate on the map only by sharing an artifact.
+
+`build_topic_map` draws one topic above its most recent current curated statements.
 """
 
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import Literal
 
-from llm_wiki_studio.models import Artifact, Topic
+from llm_wiki_studio.models import Artifact, Evidence, KnowledgeItem, Topic, stable_id
 
 NodeKind = Literal["topic", "artifact"]
 
@@ -163,3 +166,79 @@ def build_map(
         top += height + CLUSTER_GAP
     total = top - CLUSTER_GAP + PAD if groups else 0
     return KnowledgeMap(clusters, nodes, edges, WIDTH, total)
+
+
+# Topic detail map geometry: the topic on top, its statements stacked below on a trunk.
+TOPIC_MAP_WIDTH = 440
+ROOT_HEIGHT = 40
+ITEM_X = 52
+ITEM_HEIGHT = 30
+ITEM_ROW = 38
+TRUNK_X = PAD + 20
+MORE_WIDTH = 120
+MAX_SHOWN = 6
+ROOT_LABEL_BUDGET = 50
+ITEM_LABEL_BUDGET = 42
+
+
+def source_anchor(evidence_id: str) -> str:
+    """A deterministic fragment id for one source-message row, safe whatever the id holds."""
+    return stable_id("msg", evidence_id)
+
+
+@dataclass(frozen=True)
+class TopicMapItem:
+    item: KnowledgeItem
+    label: str
+    sources: list[str]  # links to every evidence row of the item's source uids, in order
+    href: str
+    y: int
+    path: str
+
+
+@dataclass(frozen=True)
+class TopicMap:
+    root_label: str
+    items: list[TopicMapItem]
+    more: int
+    more_y: int
+    more_path: str
+    height: int
+    more_href: str = "#current-knowledge"
+    width: int = TOPIC_MAP_WIDTH
+    pad: int = PAD
+    root_height: int = ROOT_HEIGHT
+    item_x: int = ITEM_X
+    item_width: int = TOPIC_MAP_WIDTH - PAD - ITEM_X
+    item_height: int = ITEM_HEIGHT
+    more_width: int = MORE_WIDTH
+
+
+def build_topic_map(topic: Topic, evidence: Sequence[Evidence]) -> TopicMap:
+    """The most recent six current items, oldest first; `evidence` is the topic's sources."""
+    current = sorted(topic.current_knowledge, key=lambda k: (k.valid_from, k.id))
+    shown = current[-MAX_SHOWN:]
+    page = f"/topics/{topic.id}/sources"
+    # One message uid can appear in several sessions of a topic: link every such row.
+    rows: dict[str, list[str]] = {}
+    for e in evidence:
+        if e.source.message_uid:
+            rows.setdefault(e.source.message_uid, []).append(e.id)
+    top = PAD + ROOT_HEIGHT + 14
+    items: list[TopicMapItem] = []
+    for i, k in enumerate(shown):
+        ids = [i for u in dict.fromkeys(k.source_message_uids) for i in rows.get(u, [])]
+        sources = [f"{page}#{source_anchor(i)}" for i in ids]
+        y = top + i * ITEM_ROW
+        label = fit_label(k.statement, ITEM_LABEL_BUDGET)
+        items.append(TopicMapItem(k, label, sources, sources[0] if sources else page, y, _trunk(y)))
+    more_y = top + len(shown) * ITEM_ROW
+    more = len(current) - len(shown)
+    height = (more_y + ITEM_HEIGHT if more else more_y - ITEM_ROW + ITEM_HEIGHT) + PAD
+    root = fit_label(topic.title, ROOT_LABEL_BUDGET)
+    return TopicMap(root, items, more, more_y, _trunk(more_y), height)
+
+
+def _trunk(y: int) -> str:
+    """The line from the topic down the trunk and across to the node whose top is `y`."""
+    return f"M{TRUNK_X} {PAD + ROOT_HEIGHT} V{y + ITEM_HEIGHT // 2} H{ITEM_X}"

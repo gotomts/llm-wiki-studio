@@ -1,13 +1,17 @@
 import json
 import re
 from collections.abc import Iterator
+from datetime import timedelta
+from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
 
 from llm_wiki_studio.artifacts import ArtifactInput
 from llm_wiki_studio.i18n import LOCALE_COOKIE
+from llm_wiki_studio.models import KnowledgeItem, KnowledgeKind, Topic
 from llm_wiki_studio.studio import Studio
+from llm_wiki_studio.topic_map import source_anchor
 from llm_wiki_studio.web import create_app
 from tests.conftest import CURATION, FakeHermes, with_settings
 from tests.synthetic import ATLAS_THREAD, OTHER_THREAD, atlas_messages, session
@@ -391,3 +395,138 @@ def test_every_shell_string_has_a_japanese_translation() -> None:
     }
     assert len(keys) > 80
     assert sorted(keys - JA.keys()) == []
+
+
+# -- Topic detail map: the topic above its most recent current statements ------
+
+EXACT = 'Keep "A & B" <exact> — 保存は版ごと'  # stored text with markup-like characters
+HISTORICAL = "Superseded: artifacts could be overwritten."
+
+
+def topic_with_items(studio: Studio, count: int) -> None:
+    stored = studio.stock.store.get(Topic, TOPIC)
+    assert stored is not None
+    kinds: tuple[KnowledgeKind, ...] = ("decision", "knowledge", "open-question")
+    start = stored.started_at
+    items = [
+        KnowledgeItem(
+            id=f"k{n:02d}",
+            kind=kinds[n % 3],
+            statement=EXACT if n == count - 1 else f"Current statement {n}",
+            source_message_uids=["not-a-message"] if n == count - 2 else ["gone", f"m{n % 4 + 1}"],
+            valid_from=start + timedelta(minutes=n),
+        )
+        for n in range(count)
+    ]
+    items.append(
+        KnowledgeItem(
+            id="k99",
+            kind="decision",
+            statement=HISTORICAL,
+            source_message_uids=["m3"],
+            valid_from=start + timedelta(days=1),
+            valid_to=start + timedelta(days=2),
+        )
+    )
+    studio.stock.store.put(stored.model_copy(update={"knowledge": items}))
+
+
+def topic_map(page: str) -> str:
+    found = re.search(r'<section class="topic-map".*?</section>', page, re.S)
+    assert found is not None
+    return found.group(0)
+
+
+def map_list(page: str) -> str:
+    return topic_map(page).split('class="map-text"', 1)[1]
+
+
+def test_topic_page_maps_the_six_most_recent_current_items(
+    client: TestClient, studio: Studio
+) -> None:
+    topic_with_items(studio, 8)
+    page = english(client).get(f"/topics/{TOPIC}").text
+    drawing = topic_map(page)
+    assert drawing.count('class="map-item map-') == 6
+    assert "Current statement 0<" not in drawing and "Current statement 1<" not in drawing
+    assert HISTORICAL not in drawing
+    assert ">+2 more<" in drawing and 'href="#current-knowledge"' in drawing
+    assert 'id="current-knowledge"' in page
+    for kind in ("map-decision", "map-knowledge", "map-open-question"):
+        assert f'class="map-item {kind}"' in drawing
+    # The statement lists and the artifact section stay as they were.
+    assert "Current statement 0" in page and 'class="topic-artifacts"' in page
+    listing = map_list(page)
+    assert EXACT in unescape(listing)
+    assert "<exact>" not in listing  # stored text is escaped, never markup
+    assert "Decided" in listing and "Known" in listing and "Still open" in listing
+    row = {e.source.message_uid: e.id for e in studio.stock.evidence(TOPIC)}
+    first = f"/topics/{TOPIC}/sources#{source_anchor(row['m3'])}"  # item 2: "gone" is skipped
+    assert f'href="{first}"' in drawing and f'href="{first}"' in listing
+    assert f'href="/topics/{TOPIC}/sources"' in listing  # item 6 has no real source
+    assert "not-a-message" not in page and "gone" not in drawing
+    sources = client.get(f"/topics/{TOPIC}/sources").text
+    for uid in ("m1", "m2", "m3", "m4"):
+        assert f'id="{source_anchor(row[uid])}"' in sources
+
+
+def test_topic_map_shell_follows_the_locale_but_statements_stay_exact(
+    client: TestClient, studio: Studio
+) -> None:
+    topic_with_items(studio, 8)
+    ja = client.get(f"/topics/{TOPIC}").text
+    en = english(client).get(f"/topics/{TOPIC}").text
+    assert "+2 件" in topic_map(ja) and "+2 more" not in ja
+    assert ">+2 more<" in topic_map(en)
+    assert "The topic appears above up to six of its most recent current statements" in en
+    assert "トピックの下に、現在有効な記述のうち新しいもの最大 6 件" in ja
+    assert "マップの内容（リスト）" in topic_map(ja) and "The map as a list" in topic_map(en)
+    assert 'aria-label="決定事項: ' in topic_map(ja) and 'aria-label="Decided: ' in topic_map(en)
+    for page in (ja, en):
+        assert EXACT in unescape(map_list(page))
+        titles = re.findall(r"<title>(.*?)</title>", topic_map(page))
+        assert EXACT in [unescape(t) for t in titles]
+
+
+def test_topic_map_with_six_items_has_no_remainder(client: TestClient, studio: Studio) -> None:
+    topic_with_items(studio, 6)
+    drawing = topic_map(english(client).get(f"/topics/{TOPIC}").text)
+    assert drawing.count('class="map-item map-') == 6
+    assert "more<" not in drawing
+
+
+def test_topic_map_with_one_item(client: TestClient, studio: Studio) -> None:
+    topic_with_items(studio, 1)
+    drawing = topic_map(english(client).get(f"/topics/{TOPIC}").text)
+    assert drawing.count('class="map-item map-') == 1
+
+
+def test_topic_without_current_items_has_no_map(client: TestClient, studio: Studio) -> None:
+    topic_with_items(studio, 0)
+    page = english(client).get(f"/topics/{TOPIC}").text
+    assert 'class="topic-map"' not in page
+    assert "No curated statements yet." in page
+
+
+def test_a_message_uid_shared_by_two_sessions_gets_distinct_anchors(
+    studio: Studio, fake_hermes: FakeHermes
+) -> None:
+    # Two Hermes sessions of one thread carry the same message uids (m1..m4).
+    fake_hermes.write(
+        [
+            session("20260101_090000_abc12345", title="Atlas", messages=atlas_messages()),
+            session("20260102_090000_def67890", title="Atlas again", messages=atlas_messages()),
+        ]
+    )
+    studio.sync()
+    rows = [e for e in studio.stock.evidence(TOPIC) if e.source.message_uid == "m3"]
+    assert len(rows) == 2
+    topic_with_items(studio, 3)  # item 2 cites "gone" then m3
+    client = TestClient(create_app(studio))
+    sources = client.get(f"/topics/{TOPIC}/sources").text
+    ids = re.findall(r'<li class="message[^"]*" id="([^"]+)"', sources)
+    assert len(ids) == len(studio.stock.evidence(TOPIC)) == len(set(ids))
+    page = english(client).get(f"/topics/{TOPIC}").text
+    links = re.findall(rf'href="/topics/{TOPIC}/sources#([^"]+)"', map_list(page))
+    assert {source_anchor(r.id) for r in rows} <= set(links)
+    assert set(links) <= set(ids)  # every source link lands on a real row
