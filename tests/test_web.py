@@ -460,13 +460,14 @@ def test_topic_page_maps_the_six_most_recent_current_items(
     assert EXACT in unescape(listing)
     assert "<exact>" not in listing  # stored text is escaped, never markup
     assert "Decided" in listing and "Known" in listing and "Still open" in listing
-    first = f"/topics/{TOPIC}/sources#{source_anchor('m3')}"  # item 2: "gone" is skipped
+    row = {e.source.message_uid: e.id for e in studio.stock.evidence(TOPIC)}
+    first = f"/topics/{TOPIC}/sources#{source_anchor(row['m3'])}"  # item 2: "gone" is skipped
     assert f'href="{first}"' in drawing and f'href="{first}"' in listing
     assert f'href="/topics/{TOPIC}/sources"' in listing  # item 6 has no real source
     assert "not-a-message" not in page and "gone" not in drawing
     sources = client.get(f"/topics/{TOPIC}/sources").text
     for uid in ("m1", "m2", "m3", "m4"):
-        assert f'id="{source_anchor(uid)}"' in sources
+        assert f'id="{source_anchor(row[uid])}"' in sources
 
 
 def test_topic_map_shell_follows_the_locale_but_statements_stay_exact(
@@ -477,6 +478,8 @@ def test_topic_map_shell_follows_the_locale_but_statements_stay_exact(
     en = english(client).get(f"/topics/{TOPIC}").text
     assert "+2 件" in topic_map(ja) and "+2 more" not in ja
     assert ">+2 more<" in topic_map(en)
+    assert "The topic appears above up to six of its most recent current statements" in en
+    assert "トピックの下に、現在有効な記述のうち新しいもの最大 6 件" in ja
     assert "マップの内容（リスト）" in topic_map(ja) and "The map as a list" in topic_map(en)
     assert 'aria-label="決定事項: ' in topic_map(ja) and 'aria-label="Decided: ' in topic_map(en)
     for page in (ja, en):
@@ -503,3 +506,27 @@ def test_topic_without_current_items_has_no_map(client: TestClient, studio: Stud
     page = english(client).get(f"/topics/{TOPIC}").text
     assert 'class="topic-map"' not in page
     assert "No curated statements yet." in page
+
+
+def test_a_message_uid_shared_by_two_sessions_gets_distinct_anchors(
+    studio: Studio, fake_hermes: FakeHermes
+) -> None:
+    # Two Hermes sessions of one thread carry the same message uids (m1..m4).
+    fake_hermes.write(
+        [
+            session("20260101_090000_abc12345", title="Atlas", messages=atlas_messages()),
+            session("20260102_090000_def67890", title="Atlas again", messages=atlas_messages()),
+        ]
+    )
+    studio.sync()
+    rows = [e for e in studio.stock.evidence(TOPIC) if e.source.message_uid == "m3"]
+    assert len(rows) == 2
+    topic_with_items(studio, 3)  # item 2 cites "gone" then m3
+    client = TestClient(create_app(studio))
+    sources = client.get(f"/topics/{TOPIC}/sources").text
+    ids = re.findall(r'<li class="message[^"]*" id="([^"]+)"', sources)
+    assert len(ids) == len(studio.stock.evidence(TOPIC)) == len(set(ids))
+    page = english(client).get(f"/topics/{TOPIC}").text
+    links = re.findall(rf'href="/topics/{TOPIC}/sources#([^"]+)"', map_list(page))
+    assert {source_anchor(r.id) for r in rows} <= set(links)
+    assert set(links) <= set(ids)  # every source link lands on a real row

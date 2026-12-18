@@ -10,12 +10,12 @@ edges, so two topics relate on the map only by sharing an artifact.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import Literal
 
-from llm_wiki_studio.models import Artifact, KnowledgeItem, Topic, stable_id
+from llm_wiki_studio.models import Artifact, Evidence, KnowledgeItem, Topic, stable_id
 
 NodeKind = Literal["topic", "artifact"]
 
@@ -181,16 +181,16 @@ ROOT_LABEL_BUDGET = 50
 ITEM_LABEL_BUDGET = 42
 
 
-def source_anchor(message_uid: str) -> str:
-    """A deterministic fragment id for a source-message row, safe whatever the uid holds."""
-    return stable_id("msg", message_uid)
+def source_anchor(evidence_id: str) -> str:
+    """A deterministic fragment id for one source-message row, safe whatever the id holds."""
+    return stable_id("msg", evidence_id)
 
 
 @dataclass(frozen=True)
 class TopicMapItem:
     item: KnowledgeItem
     label: str
-    sources: list[str]  # links to the item's source messages that exist, in stored order
+    sources: list[str]  # links to every evidence row of the item's source uids, in order
     href: str
     y: int
     path: str
@@ -214,16 +214,21 @@ class TopicMap:
     more_width: int = MORE_WIDTH
 
 
-def build_topic_map(topic: Topic, message_uids: Collection[str]) -> TopicMap:
-    """The most recent six current items, oldest first; `message_uids` are the topic's sources."""
+def build_topic_map(topic: Topic, evidence: Sequence[Evidence]) -> TopicMap:
+    """The most recent six current items, oldest first; `evidence` is the topic's sources."""
     current = sorted(topic.current_knowledge, key=lambda k: (k.valid_from, k.id))
     shown = current[-MAX_SHOWN:]
     page = f"/topics/{topic.id}/sources"
+    # One message uid can appear in several sessions of a topic: link every such row.
+    rows: dict[str, list[str]] = {}
+    for e in evidence:
+        if e.source.message_uid:
+            rows.setdefault(e.source.message_uid, []).append(e.id)
     top = PAD + ROOT_HEIGHT + 14
     items: list[TopicMapItem] = []
     for i, k in enumerate(shown):
-        uids = [u for u in dict.fromkeys(k.source_message_uids) if u in message_uids]
-        sources = [f"{page}#{source_anchor(u)}" for u in uids]
+        ids = [i for u in dict.fromkeys(k.source_message_uids) for i in rows.get(u, [])]
+        sources = [f"{page}#{source_anchor(i)}" for i in ids]
         y = top + i * ITEM_ROW
         label = fit_label(k.statement, ITEM_LABEL_BUDGET)
         items.append(TopicMapItem(k, label, sources, sources[0] if sources else page, y, _trunk(y)))

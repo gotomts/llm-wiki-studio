@@ -113,8 +113,8 @@ JA: dict[str, str] = {
     "This summary was extracted without Hermes.": "この要約は Hermes を使わずに抽出されました。",
     "Source messages ({n})": "元のメッセージ（{n}）",
     "Related topics": "関連トピック",
-    "The topic above up to six of its most recent current statements, oldest first. Each "
-    "statement links to the messages it came from.": (
+    "The topic appears above up to six of its most recent current statements, oldest first. "
+    "Each statement links to the messages it came from.": (
         "トピックの下に、現在有効な記述のうち新しいもの最大 6 件を古い順に並べています。"
         "各記述は元のメッセージにつながります。"
     ),

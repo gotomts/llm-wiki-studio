@@ -15,7 +15,7 @@
   {% set mark = {"decision": "✓", "knowledge": "•", "open-question": "?"} %}
   <section class="topic-map" aria-labelledby="topic-map-h">
     <h2 id="topic-map-h">{{ _("Knowledge map") }}</h2>
-    <p class="map-intro">{{ _("The topic above up to six of its most recent current statements, oldest first. Each statement links to the messages it came from.") }}</p>
+    <p class="map-intro">{{ _("The topic appears above up to six of its most recent current statements, oldest first. Each statement links to the messages it came from.") }}</p>
     <ul class="map-legend">
       {% for kind in ("decision", "knowledge", "open-question") %}<li><span class="swatch swatch-{{ kind }}">{{ mark[kind] }}</span>{{ kind_label[kind] }}</li>{% endfor %}
     </ul>

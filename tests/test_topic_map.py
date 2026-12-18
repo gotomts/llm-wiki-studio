@@ -1,7 +1,14 @@
 import re
 from datetime import UTC, datetime, timedelta
 
-from llm_wiki_studio.models import Artifact, KnowledgeItem, Topic
+from llm_wiki_studio.models import (
+    Artifact,
+    Evidence,
+    KnowledgeItem,
+    SourceRef,
+    Topic,
+    stable_id,
+)
 from llm_wiki_studio.topic_map import (
     KnowledgeMap,
     build_map,
@@ -123,7 +130,27 @@ def test_labels_fit_their_box_but_titles_stay_whole() -> None:
 # -- Topic detail: the topic above its most recent current statements ----------
 
 T = topic("t-k", "Atlas storage plan")
-UIDS = {f"m{i}" for i in range(20)}
+
+
+def ev(uid: str, session: str = "s1") -> Evidence:
+    """A synthetic evidence row whose id follows the stock's (session, uid) identity."""
+    return Evidence(
+        id=stable_id("ev", session, uid),
+        topic_id="t-k",
+        role="user",
+        speaker="Robin",
+        text=f"Message {uid}",
+        source=SourceRef(session_id=session, message_uid=uid, timestamp=AT),
+        content_hash="x",
+        ingested_at=AT,
+    )
+
+
+def link(row: Evidence) -> str:
+    return f"/topics/t-k/sources#{source_anchor(row.id)}"
+
+
+EVIDENCE = [ev(f"m{i}") for i in range(20)]
 
 
 def item(
@@ -146,79 +173,76 @@ def with_items(*items: KnowledgeItem) -> Topic:
 
 
 def test_topic_map_without_current_items_is_empty() -> None:
-
-    tmap = build_topic_map(with_items(), UIDS)
+    tmap = build_topic_map(with_items(), EVIDENCE)
     assert tmap.items == [] and tmap.more == 0
 
 
 def test_topic_map_shows_one_item_linked_to_its_source() -> None:
-
-    tmap = build_topic_map(with_items(item(1)), UIDS)
+    tmap = build_topic_map(with_items(item(1)), EVIDENCE)
     assert [n.item.statement for n in tmap.items] == ["Statement 1"]
-    assert tmap.items[0].href == f"/topics/t-k/sources#{source_anchor('m1')}"
+    assert tmap.items[0].href == link(EVIDENCE[1])
     assert tmap.more == 0
 
 
 def test_topic_map_shows_exactly_six_without_a_remainder() -> None:
-
-    tmap = build_topic_map(with_items(*(item(n) for n in range(6))), UIDS)
+    tmap = build_topic_map(with_items(*(item(n) for n in range(6))), EVIDENCE)
     assert len(tmap.items) == 6 and tmap.more == 0
 
 
 def test_topic_map_keeps_the_most_recent_six_current_items_in_order() -> None:
-
     historical = item(19, valid_to=AT)  # the newest record, but no longer current
     items = [item(n) for n in (7, 0, 5, 2, 1, 6, 3, 4)] + [historical]
-    tmap = build_topic_map(with_items(*items), UIDS)
+    tmap = build_topic_map(with_items(*items), EVIDENCE)
     assert [n.item.id for n in tmap.items] == ["k02", "k03", "k04", "k05", "k06", "k07"]
     assert tmap.more == 2
     assert tmap.more_href == "#current-knowledge"
-    assert build_topic_map(with_items(*reversed(items)), UIDS) == tmap  # input order is moot
+    assert build_topic_map(with_items(*reversed(items)), EVIDENCE) == tmap  # input order is moot
 
 
 def test_topic_map_breaks_equal_times_by_stable_id() -> None:
-
     same = [item(n).model_copy(update={"valid_from": AT}) for n in range(8)]
-    tmap = build_topic_map(with_items(*reversed(same)), UIDS)
+    tmap = build_topic_map(with_items(*reversed(same)), EVIDENCE)
     assert [n.item.id for n in tmap.items] == [f"k{n:02d}" for n in range(2, 8)]
 
 
 def test_topic_map_carries_the_three_kinds() -> None:
-
     kinds = ["decision", "knowledge", "open-question"]
-    tmap = build_topic_map(with_items(*(item(n, k) for n, k in enumerate(kinds))), UIDS)
+    tmap = build_topic_map(with_items(*(item(n, k) for n, k in enumerate(kinds))), EVIDENCE)
     assert [n.item.kind for n in tmap.items] == kinds
 
 
 def test_topic_map_links_only_to_real_source_messages() -> None:
-
     hostile = '"><script>alert(1)</script>'
+    rows = [ev("m3"), ev("m4"), ev(hostile)]
     tmap = build_topic_map(
         with_items(
             item(1, sources=["gone", hostile, "m3", "m4", "m3"]),
             item(2, sources=[]),
-            item(3, sources=[hostile]),
+            item(3, sources=["gone"]),
         ),
-        {"m3", "m4", hostile},
+        rows,
     )
-    first, empty, odd = tmap.items
-    assert first.sources == [
-        f"/topics/t-k/sources#{source_anchor(hostile)}",
-        f"/topics/t-k/sources#{source_anchor('m3')}",
-        f"/topics/t-k/sources#{source_anchor('m4')}",
-    ]
+    first, empty, missing = tmap.items
+    assert first.sources == [link(rows[2]), link(rows[0]), link(rows[1])]
     assert first.href == first.sources[0]
-    assert empty.sources == [] and empty.href == "/topics/t-k/sources"
-    assert re.fullmatch(r"msg_[0-9a-f]{16}", source_anchor(hostile))
-    assert source_anchor("m3") == source_anchor("m3") != source_anchor("m4")
-    assert odd.href.endswith(source_anchor(hostile))
+    for node in (empty, missing):
+        assert node.sources == [] and node.href == "/topics/t-k/sources"
+    assert all(re.fullmatch(r"msg_[0-9a-f]{16}", source_anchor(r.id)) for r in rows)
+
+
+def test_a_uid_shared_by_two_sessions_links_to_both_rows() -> None:
+    rows = [ev("m3", "s1"), ev("m4", "s1"), ev("m3", "s2")]
+    tmap = build_topic_map(with_items(item(1, sources=["m3", "m4"])), rows)
+    (node,) = tmap.items
+    assert node.sources == [link(rows[0]), link(rows[2]), link(rows[1])]
+    assert node.href == link(rows[0])
+    assert len({source_anchor(r.id) for r in rows}) == 3  # one distinct anchor per row
 
 
 def test_topic_map_is_vertical_and_fits_its_box() -> None:
-
     long_ja = "保存されたアーティファクトの版管理と検索性についての非常に長い決定事項の記述です"
     items = [item(n) for n in range(7)] + [item(9).model_copy(update={"statement": long_ja})]
-    tmap = build_topic_map(with_items(*items), UIDS)
+    tmap = build_topic_map(with_items(*items), EVIDENCE)
     ys = [n.y for n in tmap.items]
     assert ys == sorted(ys) and all(
         b - a >= tmap.item_height for a, b in zip(ys, ys[1:], strict=False)

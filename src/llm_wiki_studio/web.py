@@ -259,14 +259,13 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     def topic_page(request: Request, topic_id: str) -> HTMLResponse:
         topic = require_topic(topic_id)
         evidence = stock.evidence(topic_id)
-        uids = {e.source.message_uid for e in evidence if e.source.message_uid}
         return render(
             request,
             "topic.html",
             **topic_view(topic),
             related=stock.related_topics(topic),
             source_count=len(evidence),
-            topic_map=build_topic_map(topic, uids),
+            topic_map=build_topic_map(topic, evidence),
         )
 
     @app.get("/topics/{topic_id}/sources", response_class=HTMLResponse)
