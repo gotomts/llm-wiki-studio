@@ -205,8 +205,8 @@ def _recall(studio: Studio, args: argparse.Namespace) -> None:
         print(studio.recall.retrieve(RecallQuery(**query)).model_dump_json())
 
 
-def _hermes(studio: Studio, args: argparse.Namespace) -> None:
-    settings = studio.settings
+def _hermes(settings: Settings, args: argparse.Namespace) -> None:
+    """Changes only the named Hermes home; never opens or creates the Studio data."""
     integration = HermesIntegration(
         HermesClient(
             settings.hermes_command, home=args.hermes_home, timeout=settings.hermes_timeout
@@ -225,8 +225,11 @@ def main(argv: list[str] | None = None) -> int:
         # An agent starts the server from any directory: never guess where the data lives.
         print(f"error: the mcp server needs {PREFIX}DATA_DIR set explicitly", file=sys.stderr)
         return 2
-    studio = Studio(settings)
     try:
+        if args.command == "hermes":
+            _hermes(settings, args)
+            return 0
+        studio = Studio(settings)
         if args.command == "init":
             studio.stock.wiki.init()
             print(f"Studio data directory: {settings.data_dir}")
@@ -252,8 +255,6 @@ def main(argv: list[str] | None = None) -> int:
             print(studio.graph.wiki().model_dump_json())
         elif args.command in ("retrieve", "recall"):
             _recall(studio, args)
-        elif args.command == "hermes":
-            _hermes(studio, args)
         elif args.command == "mcp":
             from llm_wiki_studio.mcp_server import create_server
             from llm_wiki_studio.memory import MemoryService

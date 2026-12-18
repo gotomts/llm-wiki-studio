@@ -185,3 +185,11 @@ def test_cli_requires_an_explicit_hermes_home_and_prints_status(
     assert cli.main(["hermes", "disable", "--hermes-home", str(home)]) == 0
     assert json.loads(capsys.readouterr().out)["enabled"] is False
     assert FAKE.exists()
+
+
+def test_cli_hermes_commands_never_create_studio_data(
+    settings: Settings, home: Path, fake_hermes: FakeHermes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Settings, "from_env", classmethod(lambda cls, env=None: settings))
+    assert cli.main(["hermes", "status", "--hermes-home", str(home)]) == 0
+    assert not settings.data_dir.exists()

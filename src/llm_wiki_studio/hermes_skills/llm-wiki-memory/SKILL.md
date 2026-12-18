@@ -14,7 +14,8 @@ metadata:
 
 The `mcp__llm_wiki_studio__*` tools reach the owner's LLM Wiki: decisions, knowledge,
 plans and open questions compiled from earlier sessions, each with its sources. This
-session's id is `${HERMES_SESSION_ID}`.
+session's id is `${HERMES_SESSION_ID}`. Hermes may list these tools as deferred behind
+`tool_search`; call them by their full name anyway, and Hermes routes the call.
 
 The wiki adds to Hermes built-in memory; it does not replace it. Keep using built-in
 memory as usual, and never copy wiki content into it.

@@ -39,5 +39,6 @@ def test_skill_states_the_protocol_rules() -> None:
         "never call memory_correct",  # no silent supersede
         "not available",  # disabled behavior
         "built-in memory",  # does not replace Hermes memory
+        "tool_search",  # Hermes may defer MCP tools
     ):
         assert rule in BODY, rule

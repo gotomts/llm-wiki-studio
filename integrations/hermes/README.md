@@ -35,6 +35,11 @@ llm-wiki-studio hermes disable --hermes-home "$HOME/.hermes/profiles/<name>"
 3. `llm-wiki-memory` in `skills.auto_load` with `hermes config set`, so every new session
    starts with the protocol.
 
+New sessions load the skill at once. A gateway that is already running picks up the MCP
+server change at its next housekeeping reconcile (about two minutes at the default 60 s
+interval); restart it to apply the change at once. Hermes may list the tools as deferred
+behind `tool_search`; calling them by their full name still works.
+
 Running it again changes nothing. An MCP server or skill of the same name that Studio did not
 write is reported as `foreign` and left alone. `disable` removes exactly these three entries,
 keeps every other server, skill and `auto_load` name, and reads the state back; after it no
