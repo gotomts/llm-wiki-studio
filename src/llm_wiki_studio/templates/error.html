@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Error {{ status }} · LLM Wiki Studio{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Request not applied <span class="muted">({{ status }})</span></h1>
+  <p class="notice error">{{ detail }}</p>
+  <p>Use your browser back button, or open the <a href="/">overview</a>.</p>
+</section>
+{% endblock %}
