@@ -190,3 +190,11 @@ def test_rebuild_vault_restores_the_projection(
     note.unlink()
     assert run("rebuild-vault") == 0  # type: ignore[operator]
     assert note.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "21"])
+def test_curate_refuses_limits_outside_one_to_the_batch_size(
+    run: object, limit: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run("curate", "--limit", limit) == 1  # type: ignore[operator]
+    assert "limit must be between 1 and 20" in capsys.readouterr().err

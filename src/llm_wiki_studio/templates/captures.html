@@ -19,7 +19,7 @@
     <p class="entry-meta">
       {% if c.curated_at %}{{ _("Curated {when}.", when=c.curated_at|when) }}
       {% for key in c.note_ids if key in notes %}<a href="/notes/{{ key }}">{{ notes[key].current.name }}</a>{% if not loop.last %}, {% endif %}{% else %}{{ _("No notes were compiled from this turn.") }}{% endfor %}
-      {% elif c.curation_error %}{{ _("Curation failed: {error}", error=c.curation_error) }}
+      {% elif c.curation_error %}{{ _("Curation failed {when}: {error}", when=c.attempted_at|when, error=c.curation_error) }}
       {% else %}{{ _("Waiting for curation.") }}{% endif %}
     </p>
   </li>

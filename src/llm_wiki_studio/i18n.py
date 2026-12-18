@@ -231,7 +231,7 @@ JA: dict[str, str] = {
     "Open the source": "元の発言を開く",
     "Curated {when}.": "{when} に整理済み。",
     "No notes were compiled from this turn.": "この発言からはノートが作られませんでした。",
-    "Curation failed: {error}": "整理に失敗しました: {error}",
+    "Curation failed {when}: {error}": "{when} の整理に失敗しました: {error}",
     "Waiting for curation.": "整理待ち。",
     "No turns captured yet.": "まだ記録された発言はありません。",
     # status

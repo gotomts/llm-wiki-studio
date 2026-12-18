@@ -24,7 +24,7 @@ import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from llmwiki.core.harness import ContextMemoryHarness
 from pydantic import BaseModel, Field
@@ -48,7 +48,7 @@ MIN_TURN_CHARS = 80
 MAX_BATCH = 20
 MAX_NOTES_PER_TURN = 12
 MAX_LINKS = 20
-MAX_REPLY_CHARS = 60_000
+MAX_REPLY_CHARS = 200_000
 NAME_CHARS, CONTENT_CHARS = 120, 1500
 NAME_BYTES = 200  # the engine names files after items; most file systems allow 255 bytes
 FOLDERS: dict[NoteType, str] = {
@@ -78,6 +78,8 @@ Refer to other extracted items with [[Name]] wikilinks.
 """
 FIELD = re.compile(r'^(type|name): "(.*)"$', re.M)
 SECTION = re.compile(r"^## (For future assistant|Update|Sources)\n", re.M)
+FENCED = re.compile(r"```(?:json)?\s*([\s\S]*?)```")
+ARRAY = re.compile(r"(\[.*\])", re.S)
 WIKILINK = re.compile(r"(?<!!)\[\[([^\[\]|#]{1,120})(?:[#|][^\[\]]*)?\]\]")
 
 Generate = Callable[[str], str]
@@ -155,36 +157,73 @@ def parse_compiled(text: str) -> Extracted | None:
     return Extracted(key=key, type=kind, name=name, content=content, links=wikilinks(content))
 
 
-def _bound_reply(reply: str) -> str:
-    """A JSON item list with at most `MAX_NOTES_PER_TURN` items and file-safe name lengths."""
-    reply = reply[:MAX_REPLY_CHARS]
-    try:
-        items = json.loads(reply)
-    except json.JSONDecodeError:
-        return reply
-    if not isinstance(items, list):
-        return reply
+class CurationLimitError(ValueError):
+    """A curation batch size outside 1..MAX_BATCH."""
+
+
+class CurationReplyError(ValueError):
+    """The curator's reply holds no JSON item list."""
+
+
+def _reply_items(reply: str) -> list[Any]:
+    """The item list in any reply form the engine accepts: a bare array, a fenced array,
+    `{"items": [...]}` or the first `[...]` in the text."""
+    if len(reply) > MAX_REPLY_CHARS:
+        raise CurationReplyError(f"curator reply exceeds {MAX_REPLY_CHARS} characters")
+    candidates = [reply.strip()]
+    candidates += [m.group(1).strip() for m in (FENCED.search(reply), ARRAY.search(reply)) if m]
+    for text in candidates:
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            data = data["items"]
+        if isinstance(data, list):
+            return data
+    raise CurationReplyError("curator reply holds no JSON item list")
+
+
+def _bound_items(items: list[Any]) -> list[dict[str, str]]:
+    """At most `MAX_NOTES_PER_TURN` items with clipped fields and file-safe names."""
+    bounded: list[dict[str, str]] = []
     for entry in items:
-        if isinstance(entry, dict):
-            name = clip(str(entry.get("name") or ""), NAME_CHARS)
-            entry["name"] = name.encode()[:NAME_BYTES].decode(errors="ignore")
-    return json.dumps(items[:MAX_NOTES_PER_TURN], ensure_ascii=False)
+        if not isinstance(entry, dict):
+            continue
+        name = clip(str(entry.get("name") or ""), NAME_CHARS)
+        bounded.append(
+            {
+                "type": clip(str(entry.get("type") or ""), 40),
+                "name": name.encode()[:NAME_BYTES].decode(errors="ignore").strip(),
+                "content": clip(str(entry.get("content") or ""), CONTENT_CHARS),
+            }
+        )
+        if len(bounded) == MAX_NOTES_PER_TURN:
+            break
+    return bounded
 
 
 class _Bounded:
-    """The model callback handed to the engine: prefixed prompt, bounded reply, kept error."""
+    """The model callback handed to the engine.
+
+    It prefixes the prompt and hands the engine only a bounded bare array. It keeps the
+    names it handed over: when the model selected nothing the engine falls back to regex
+    markers in the raw turn, and those items must not be filed.
+    """
 
     def __init__(self, generate: Generate) -> None:
         self.generate = generate
         self.error: str | None = None
+        self.names: set[str] = set()
 
     def __call__(self, prompt: str) -> str:
         try:
-            reply = self.generate(PROMPT_PREFIX + prompt)
+            items = _bound_items(_reply_items(self.generate(PROMPT_PREFIX + prompt)))
         except Exception as exc:  # the engine swallows it; Studio must not file a fallback
             self.error = _describe(exc)
             raise
-        return _bound_reply(reply)
+        self.names = {i["name"] for i in items}
+        return json.dumps(items, ensure_ascii=False)
 
 
 def _describe(exc: BaseException) -> str:
@@ -235,26 +274,34 @@ class Lifecycle:
         return CaptureResult(status="captured", id=capture.id)
 
     def curate(self, generate: Generate | None, limit: int = MAX_BATCH) -> CurationRun:
-        """Curate up to `limit` pending turns, oldest first; `generate` is the model."""
+        """Curate up to `limit` pending turns; `generate` is the model.
+
+        Never-attempted turns go first, oldest first; failed turns follow, least recently
+        attempted first, so failures neither block new turns nor each other.
+        """
+        if not 1 <= limit <= MAX_BATCH:
+            raise CurationLimitError(f"limit must be between 1 and {MAX_BATCH}, not {limit}")
         run = CurationRun()
         pending = sorted(
             (c for c in self.store.all(Capture) if c.curated_at is None),
-            key=_order,
+            key=lambda c: (c.attempted_at is not None, c.attempted_at or _at(c), _order(c)),
         )
         for capture in pending[:limit]:
             bounded = _Bounded(generate) if generate else None
             try:
                 items = self._extract(capture, bounded)
                 error = bounded.error if bounded else None
+                if bounded:  # only what the model selected, never the regex fallback
+                    items = [i for i in items if i.name in bounded.names]
             except OSError as exc:  # e.g. an item name the engine cannot use as a file name
                 items, error = [], _describe(exc)
             if error:
                 run.failed += 1
                 run.errors.append(f"curating {capture.id}: {error}")
-                self.store.put(capture.model_copy(update={"curation_error": error}))
+                self._record_failure(capture.id, error)
                 continue
-            self._reconcile(capture, items)
-            run.curated += 1
+            if self._reconcile(capture, items):
+                run.curated += 1
         return run
 
     def _extract(self, capture: Capture, generate: Generate | None) -> list[Extracted]:
@@ -274,10 +321,21 @@ class Lifecycle:
                         found[item.key] = item
         return list(found.values())[:MAX_NOTES_PER_TURN]
 
-    def _reconcile(self, capture: Capture, items: list[Extracted]) -> None:
+    def _record_failure(self, capture_id: str, error: str) -> None:
+        with self.store.transaction():
+            latest = self.store.get(Capture, capture_id)
+            if latest is not None and latest.curated_at is None:  # not curated meanwhile
+                update = {"curation_error": error, "attempted_at": utcnow()}
+                self.store.put(latest.model_copy(update=update))
+
+    def _reconcile(self, capture: Capture, items: list[Extracted]) -> bool:
+        """File the items of one capture; False if another caller curated it meanwhile."""
         now, at = utcnow(), _at(capture)
         notes: list[CompiledNote] = []
         with self.store.transaction():
+            latest = self.store.get(Capture, capture.id)
+            if latest is None or latest.curated_at is not None:
+                return False
             for item in items:
                 revision = NoteRevision(
                     id=stable_id("rev", item.key, capture.id),
@@ -303,9 +361,10 @@ class Lifecycle:
                 self.store.put(note)
                 notes.append(note)
             self.store.put(
-                capture.model_copy(
+                latest.model_copy(
                     update={
                         "curated_at": now,
+                        "attempted_at": now,
                         "curation_error": None,
                         "note_ids": [i.key for i in items],
                     }
@@ -313,6 +372,7 @@ class Lifecycle:
             )
         for note in notes:
             self._project_note(note)
+        return True
 
     # -- projection into the derived vault ---------------------------------------
 
@@ -422,18 +482,33 @@ def _day(capture: Capture) -> date:
 
 
 def _supersede(note: CompiledNote, revision: NoteRevision, now: datetime) -> CompiledNote:
-    """The same statement adds lineage; a changed one closes the current revision."""
-    current = note.current
-    same = (current.type, current.name, current.content) == (
+    """File a revision by when it was stated, whatever order curation ran in.
+
+    The same statement as the revision in effect at that time only adds lineage. A changed
+    one is inserted in time order; each revision is valid until the next one starts, so
+    the newest statement stays current and no interval ends before it begins.
+    """
+    if any(r.id == revision.id for r in note.revisions):
+        return note  # this capture is already filed in the note
+    ordered = sorted(note.revisions, key=_when_stated)
+    earlier = [r for r in ordered if r.valid_from <= revision.valid_from]
+    base = earlier[-1] if earlier else None
+    if base and (base.type, base.name, base.content) == (
         revision.type,
         revision.name,
         revision.content,
-    )
-    if same:
-        lineage = list(dict.fromkeys([*current.capture_ids, *revision.capture_ids]))
-        kept = current.model_copy(update={"capture_ids": lineage})
-        revisions = [kept if r is current else r for r in note.revisions]
+    ):
+        lineage = list(dict.fromkeys([*base.capture_ids, *revision.capture_ids]))
+        kept = base.model_copy(update={"capture_ids": lineage})
+        revisions = [kept if r is base else r for r in ordered]
         return note.model_copy(update={"revisions": revisions, "curated_at": now})
-    closed = current.model_copy(update={"valid_to": revision.valid_from})
-    revisions = [closed if r is current else r for r in note.revisions] + [revision]
+    timeline = sorted([*ordered, revision], key=_when_stated)
+    revisions = [
+        r.model_copy(update={"valid_to": following.valid_from if following else None})
+        for r, following in zip(timeline, [*timeline[1:], None], strict=True)
+    ]
     return note.model_copy(update={"revisions": revisions, "updated_at": now, "curated_at": now})
+
+
+def _when_stated(revision: NoteRevision) -> tuple[datetime, datetime]:
+    return revision.valid_from, revision.recorded_at

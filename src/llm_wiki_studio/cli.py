@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import Settings
-from llm_wiki_studio.lifecycle import MAX_BATCH, TurnInput
+from llm_wiki_studio.lifecycle import MAX_BATCH, CurationLimitError, TurnInput
 from llm_wiki_studio.models import SourceRef, SyncRun
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.sync import SyncError
@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             uvicorn.run(
                 create_app(studio, sync_interval=args.sync_interval), host=args.host, port=args.port
             )
-    except (SyncError, ArtifactError, ValidationError, OSError) as exc:
+    except (SyncError, ArtifactError, CurationLimitError, ValidationError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

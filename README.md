@@ -135,21 +135,26 @@ its own records stay authoritative.
 - **Capture policy.** A turn is excluded, and nothing is stored, when its context is not `primary`
   (as the engine's `capture_turn` does), when the user or assistant text is empty, or when both
   together are shorter than 80 characters (the engine's default `curate.min_note_chars`).
-- **Bounded curation.** `curate` takes up to 20 pending turns, oldest first. Each turn is captured
+- **Bounded curation.** `curate` takes 1 to 20 pending turns (default 20): never-attempted turns
+  first, oldest first, then failed turns, least recently attempted first. Each turn is captured
   with the engine's `capture_turn` into a throwaway vault and curated with its
   `curate(llm_generate=...)`, so every item is attributable to one turn. The model call is one
   tool-less Hermes turn (`LLM_WIKI_STUDIO_CURATOR=hermes`); with `deterministic`, no model is called
   and only the engine's explicit `### Entity: Name` style markers are compiled. The reply is
-  untrusted: at most 12 items, names clipped to 120 characters, content to 1500, and only typed
-  items are filed. A failed model call files nothing and leaves the turn pending.
+  untrusted: every form the engine accepts (a bare, fenced or `{"items": [...]}` array) is turned
+  into one bare array of at most 12 items, names clipped to 120 characters (200 bytes), content to
+  1500, and only typed items the model selected are filed. A valid empty array files nothing, not
+  even the engine's regex fallback; an unparseable reply or a failed model call files nothing and
+  leaves the turn pending with its error.
 - **Note types.** Engine types map to its vault folders: `entity` and `finding` are entities,
   `concept` and `decision` are concepts, plus comparisons and projects. The engine has no extraction
   type for queries: an item named as a question (ending in `?`) is a query note.
 - **Reconciliation.** A note's canonical key is its name, NFKC-normalized and case-folded, with
   punctuation runs as `-`. Other names it was curated under are its aliases; `[[wikilinks]]` in its
   content are its outbound links. The same statement again only adds source turns. A changed
-  statement becomes the current revision and the previous one stays as history with its own source
-  turns and validity interval.
+  statement is placed by when it was stated, whatever order curation ran in: each revision is valid
+  until the next one starts, so the newest statement is current and earlier ones stay as history
+  with their own source turns. A turn is reconciled once, even if two callers curate it.
 - **Derived vault.** `chronicle/daily/<date>.md` and `<folder>/<key>.md` in the llmwiki vault are
   rendered from the records, like the topic, evidence and artifact notes. `rebuild-vault` deletes
   the vault and writes the same files again.

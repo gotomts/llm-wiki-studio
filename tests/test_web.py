@@ -687,3 +687,21 @@ def test_compiled_note_pages_keep_stored_text_exact_in_both_locales(
         assert EXACT in page and TURN["user"] in page
         assert '<html lang="' + locale + '">' in page
     assert client.get("/notes/missing").status_code == 404
+
+
+def test_chronicle_shows_failed_curation_with_its_last_attempt(
+    client: TestClient, studio: Studio
+) -> None:
+    from llm_wiki_studio.lifecycle import TurnInput
+
+    studio.lifecycle.capture(TurnInput.model_validate(TURN))
+
+    def broken(prompt: str) -> str:
+        raise RuntimeError("model unavailable")
+
+    studio.lifecycle.curate(broken)
+    page = english(client).get("/captures").text
+    assert re.search(r"Curation failed \d{4}-\d\d-\d\d \d\d:\d\d UTC: model unavailable", page)
+    assert "Waiting for curation" not in page
+    api = client.get("/api/captures").json()[0]
+    assert api["attempted_at"] and api["curation_error"] == "model unavailable"

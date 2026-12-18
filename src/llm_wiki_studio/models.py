@@ -158,6 +158,7 @@ class Capture(Stored):
     content_hash: str
     captured_at: datetime
     curated_at: datetime | None = None
+    attempted_at: datetime | None = None  # the last curation attempt, failed or not
     curation_error: str | None = None
     note_ids: list[str] = []
 
