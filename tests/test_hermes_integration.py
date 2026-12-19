@@ -149,6 +149,19 @@ def test_an_outdated_studio_entry_is_replaced(
     assert env["LLM_WIKI_STUDIO_DATA_DIR"] == str(settings.data_dir / "moved")
 
 
+def test_enable_replaces_an_outdated_studio_skill_with_the_current_source(
+    settings: Settings, home: Path, fake_hermes: FakeHermes
+) -> None:
+    integration(settings, home).enable()
+    older = SKILL_SOURCE.read_text(encoding="utf-8").replace("only for compact facts", "freely")
+    skill_path(home).write_text(older, encoding="utf-8")
+    assert integration(settings, home).status().skill == "outdated"
+    status = integration(settings, home).enable()
+    assert status.enabled and status.skill == "installed"
+    assert skill_path(home).read_bytes() == SKILL_SOURCE.read_bytes()
+    assert integration(settings, home).status() == status
+
+
 def test_foreign_entries_with_studio_names_are_never_touched(
     settings: Settings, home: Path, fake_hermes: FakeHermes
 ) -> None:
