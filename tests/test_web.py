@@ -15,6 +15,7 @@ from llm_wiki_studio.topic_map import source_anchor
 from llm_wiki_studio.web import create_app
 from tests.conftest import CURATION, FakeHermes, with_settings
 from tests.synthetic import ATLAS_THREAD, OTHER_THREAD, atlas_messages, session
+from tests.test_stock import LEDGER, compile_note
 
 TOPIC = f"discord-{ATLAS_THREAD}"
 V1 = b"<!DOCTYPE html><html><body><svg><text>Atlas map v1</text></svg></body></html>"
@@ -74,6 +75,78 @@ def test_search_combines_topics_and_artifacts(client: TestClient) -> None:
     assert "/artifacts/atlas-architecture" in page  # the topic hit shows its artifacts
     assert EVIDENCE_ONLY in page  # the query echo only
     assert "No matches" in english(client).get("/search", params={"q": "zzzqqq"}).text
+
+
+ATLAS_LEDGER = {
+    "type": "project",
+    "name": "Atlas ledger",
+    "content": "Atlas reviews follow [[Ledger cadence]] each quarter.",
+}
+CAPTURED_ONLY = "zephyrine"  # in the captured turn, never in a compiled note
+RESULT_TYPES = {
+    "ja": ("会話トピック", "Wiki ノート", "ビジュアルアーティファクト"),
+    "en": ("Conversation topic", "Wiki note", "Visual artifact"),
+}
+
+
+def with_notes(studio: Studio) -> None:
+    user = f"Record the Atlas ledger review and its {CAPTURED_ONLY} draft, please."
+    compile_note(studio, "t1", user, LEDGER, ATLAS_LEDGER)
+
+
+def test_search_names_topic_note_and_artifact_results(client: TestClient, studio: Studio) -> None:
+    with_notes(studio)
+    for locale, (topic, note, artifact) in RESULT_TYPES.items():
+        client.cookies.set(LOCALE_COOKIE, locale)
+        page = client.get("/search", params={"q": "Atlas"}).text
+        assert f'<span class="result-type result-topic">{topic}</span>' in page, locale
+        assert f'<span class="result-type result-note">{note}</span>' in page, locale
+        assert f'<span class="result-type result-artifact">{artifact}</span>' in page, locale
+        assert f'href="/topics/{TOPIC}"' in page and 'href="/notes/atlas-ledger"' in page
+        assert 'href="/artifacts/atlas-architecture"' in page
+        assert "Atlas reviews follow" in page  # the stored note text, untranslated
+    assert CAPTURED_ONLY not in client.get("/search", params={"q": "Atlas"}).text
+    nothing = client.get("/search", params={"q": CAPTURED_ONLY}).text
+    assert "Wiki" in nothing and 'href="/captures' not in nothing.split("<main")[1]
+
+
+def test_a_note_result_opens_its_detail_with_provenance(client: TestClient, studio: Studio) -> None:
+    with_notes(studio)
+    page = english(client).get("/search", params={"q": "quillwort"}).text
+    assert 'href="/notes/ledger-cadence"' in page
+    detail = client.get("/notes/ledger-cadence").text
+    assert LEDGER["content"] in detail and CAPTURED_ONLY in detail  # its source turn
+
+
+def test_no_result_state_is_localized(client: TestClient) -> None:
+    ja = client.get("/search", params={"q": "zzzqqq"}).text
+    assert "「zzzqqq」に一致するものはありません" in ja and "Wiki ノート" in ja
+    en = english(client).get("/search", params={"q": "zzzqqq"}).text
+    assert 'No matches for "zzzqqq"' in en and "Wiki note" in en
+
+
+def test_home_explains_and_counts_topics_notes_and_artifacts(
+    client: TestClient, studio: Studio
+) -> None:
+    with_notes(studio)
+    counts = {
+        "ja": ("会話トピック 1 件", "Wiki ノート 2 件", "ビジュアルアーティファクト 1 件"),
+        "en": ("1 conversation topic", "2 Wiki notes", "1 visual artifact"),
+    }
+    for locale, expected in counts.items():
+        client.cookies.set(LOCALE_COOKIE, locale)
+        page = client.get("/").text
+        assert all(text in page for text in expected), locale
+        for route in ("/topics", "/notes", "/artifacts"):
+            assert f'<a class="stock-kind" href="{route}">' in page, (locale, route)
+        assert 'href="/notes/ledger-cadence"' in page  # recent additions name the note
+        assert "Ledger cadence" in page and CAPTURED_ONLY not in page
+    assert "compiled knowledge" in page.lower() and "Chronicle</a>" in page  # nav only
+
+
+def test_home_counts_are_zero_not_missing_without_notes(client: TestClient) -> None:
+    page = english(client).get("/").text
+    assert "0 Wiki notes" in page and "1 conversation topic" in page
 
 
 def test_artifact_library_and_detail(client: TestClient) -> None:
@@ -175,6 +248,41 @@ def test_sync_status_is_secondary(client: TestClient) -> None:
     status = english(client).get("/status").text
     assert "Last sync" in status and "1 matched" in status
     assert client.get("/api/status").json()["matched"] == 1
+
+
+def test_search_api_returns_only_the_current_revision_of_a_note(
+    client: TestClient, studio: Studio
+) -> None:
+    old = {"type": "entity", "name": "Ledger rhythm", "content": "Reviews use the quillwort list."}
+    compile_note(studio, "t1", "Record how the Atlas ledger review works, please.", old)
+    first = studio.lifecycle.note("ledger-rhythm")
+    assert first is not None
+    newer = {**old, "content": "Reviews now use the saxifrage list."}
+    compile_note(studio, "t2", "Correction: the Atlas ledger review changed its list.", newer)
+    note = studio.lifecycle.note("ledger-rhythm")
+    assert note is not None and len(note.history) == 1
+    superseded = note.history[0]
+
+    assert client.get("/api/search", params={"q": "quillwort"}).json() == []
+    hits = client.get("/api/search", params={"q": "saxifrage"}).json()
+    assert [h["kind"] for h in hits] == ["note"]
+    current = note.current
+    assert hits[0]["note"] == {
+        "id": "ledger-rhythm",
+        "type": "entity",
+        "name": "Ledger rhythm",
+        "content": "Reviews now use the saxifrage list.",
+        "links": [],
+        "revision": current.id,
+        "valid_from": current.model_dump(mode="json")["valid_from"],
+        "capture_ids": current.capture_ids,
+        "updated_at": note.model_dump(mode="json")["updated_at"],
+    }
+    payload = json.dumps(hits)
+    for absent in ("quillwort", superseded.id, *superseded.capture_ids, "revisions", "history"):
+        assert absent not in payload, absent
+    page = client.get("/search", params={"q": "saxifrage"}).text
+    assert 'href="/notes/ledger-rhythm"' in page and "Reviews now use the saxifrage list." in page
 
 
 def test_topic_and_search_api(client: TestClient) -> None:

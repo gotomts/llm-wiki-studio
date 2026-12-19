@@ -60,7 +60,7 @@ class WikiProjection:
         self.init()
 
     def search(self, query: str, top_k: int) -> list[str]:
-        """Return matching note names in llmwiki-harness recall order."""
+        """Return matching notes as "<folder>/<name>" in llmwiki-harness recall order."""
         # ponytail: a fresh harness + full re-index per query keeps sqlite connections
         # thread-local and the index honest; cache one harness per thread if the vault grows
         # past a few thousand notes.
@@ -69,12 +69,12 @@ class WikiProjection:
             # The retriever, not `harness.retrieve`: browsing the stock is not agent recall
             # and must not raise memory strength.
             results = harness.retriever.retrieve(query, top_k=top_k, strategies=["keyword"])
-        names: list[str] = []
+        found: list[str] = []
         for result in results:
             path = Path(str(result.get("path", "")))
-            if path.parent.name == NOTES_DIR and path.stem not in names:
-                names.append(path.stem)
-        return names
+            if (name := f"{path.parent.name}/{path.stem}") not in found:
+                found.append(name)
+        return found
 
 
 def _field(key: str, value: Any) -> str:

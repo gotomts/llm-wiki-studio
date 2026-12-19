@@ -1,15 +1,33 @@
 {% extends "base.html" %}
-{% from "_macros.html" import artifact_tile, topic_entry with context %}
+{% from "_macros.html" import artifact_tile, note_type, topic_entry with context %}
 {% set section = "home" %}
 {% block title %}{{ _("Your stock") }}{% endblock %}
 {% block main %}
 <section class="finder">
   <h1>{{ _("What are you looking for?") }}</h1>
   <form action="/search" method="get" role="search" class="finder-form">
-    <label class="visually-hidden" for="q">{{ _("Search topics and artifacts") }}</label>
-    <input id="q" type="search" name="q" placeholder="{{ _('A topic, a phrase from the conversation, an artifact title') }}" autofocus>
+    <label class="visually-hidden" for="q">{{ _("Search topics, Wiki notes and artifacts") }}</label>
+    <input id="q" type="search" name="q" placeholder="{{ _('A topic, a Wiki note, a phrase from the conversation, an artifact title') }}" autofocus>
     <button type="submit">{{ _("Search") }}</button>
   </form>
+</section>
+
+<section class="stock-kinds" aria-labelledby="kinds-h">
+  <h2 id="kinds-h" class="visually-hidden">{{ _("What the stock holds") }}</h2>
+  <ul>
+    <li>
+      <a class="stock-kind" href="/topics"><strong>{{ _n("{n} conversation topic", "{n} conversation topics", topics|length) }}</strong></a>
+      <p>{{ _("One per conversation thread: what was discussed and decided there.") }}</p>
+    </li>
+    <li>
+      <a class="stock-kind" href="/notes"><strong>{{ _n("{n} Wiki note", "{n} Wiki notes", notes|length) }}</strong></a>
+      <p>{{ _("Compiled knowledge: small notes curated from conversations, each with its sources and history.") }}</p>
+    </li>
+    <li>
+      <a class="stock-kind" href="/artifacts"><strong>{{ _n("{n} visual artifact", "{n} visual artifacts", artifacts|length) }}</strong></a>
+      <p>{{ _("Diagrams and pages made in conversations, with every version kept.") }}</p>
+    </li>
+  </ul>
 </section>
 
 {% if not recent %}
@@ -25,11 +43,21 @@
     <li>
       <time datetime="{{ item.at.isoformat() }}">{{ item.at|day }}</time>
       <span>{% if item.artifact %}<a href="/artifacts/{{ item.artifact.id }}">{{ item.artifact.title }}</a> <span class="kind">{{ _("artifact, version {n}", n=item.artifact.current_version) }}</span>
-      {% else %}<a href="/topics/{{ item.topic.id }}">{{ item.topic.title }}</a> <span class="kind">{{ _("topic") }}</span>{% endif %}</span>
+      {% elif item.note %}<a href="/notes/{{ item.note.id }}">{{ item.note.current.name }}</a> <span class="kind">{{ _("Wiki note") }}</span>
+      {% else %}<a href="/topics/{{ item.topic.id }}">{{ item.topic.title }}</a> <span class="kind">{{ _("conversation topic") }}</span>{% endif %}</span>
     </li>
     {% endfor %}
   </ol>
 </section>
+
+{% if notes %}
+<section aria-labelledby="notes-h">
+  <div class="section-head"><h2 id="notes-h">{{ _("Wiki notes") }}</h2><a href="/notes">{{ _("All Wiki notes") }}</a></div>
+  <ul class="plain note-shelf">
+    {% for n in notes[:8] %}<li><a href="/notes/{{ n.id }}">{{ n.current.name }}</a> <span class="kind">{{ note_type(n.current.type) }}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 {% if artifacts %}
 <section aria-labelledby="artifacts-h">
@@ -40,11 +68,13 @@
 </section>
 {% endif %}
 
+{% if topics %}
 <section aria-labelledby="topics-h">
-  <div class="section-head"><h2 id="topics-h">{{ _("Topics") }}</h2><a href="/topics">{{ _("All topics") }}</a></div>
+  <div class="section-head"><h2 id="topics-h">{{ _("Conversation topics") }}</h2><a href="/topics">{{ _("All topics") }}</a></div>
   <ul class="topic-list">
     {% for view in topics[:8] %}{{ topic_entry(view) }}{% endfor %}
   </ul>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

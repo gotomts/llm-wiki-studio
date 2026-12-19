@@ -33,7 +33,15 @@ from pydantic import BaseModel, Field, field_validator
 
 from llm_wiki_studio.curation import clip
 from llm_wiki_studio.graph import _update, compiled_key
-from llm_wiki_studio.lifecycle import CHRONICLE, CONTEXT_HEADER, FOLDERS, Lifecycle, _day, note_key
+from llm_wiki_studio.lifecycle import (
+    CHRONICLE,
+    CONTEXT_HEADER,
+    FOLDERS,
+    Lifecycle,
+    _day,
+    mentions,
+    note_key,
+)
 from llm_wiki_studio.models import Capture, CompiledNote, NoteRevision
 from llm_wiki_studio.wiki import WikiProjection, engine_config
 
@@ -180,8 +188,7 @@ class _Authority:
         return self._note(note, common)
 
     def _matches(self, *texts: str) -> bool:
-        lowered = "\n".join(texts).lower()
-        return any(token in lowered for token in self.tokens)
+        return mentions(self.tokens, *texts)
 
     def _seed(self, note: CompiledNote) -> bool:
         """The note matches the query in its current text (or, if asked, its history)."""

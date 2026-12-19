@@ -284,11 +284,13 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request) -> HTMLResponse:
+        notes = sorted(lifecycle.notes(), key=lambda n: n.updated_at, reverse=True)
         return render(
             request,
             "home.html",
             recent=stock.recent(),
             topics=[topic_view(t) for t in stock.topics()],
+            notes=notes,
             artifacts=artifacts.all(),
         )
 

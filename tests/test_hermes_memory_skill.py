@@ -42,3 +42,16 @@ def test_skill_states_the_protocol_rules() -> None:
         "tool_search",  # Hermes may defer MCP tools
     ):
         assert rule in BODY, rule
+
+
+def test_skill_keeps_project_knowledge_out_of_built_in_memory() -> None:
+    for rule in (
+        # built-in memory holds only compact facts that apply to every task
+        "Use Hermes built-in memory only for compact facts that apply across every task",
+        # what Studio captures is not written to built-in memory as well
+        "Project decisions, corrections, plans and sourced knowledge captured in Studio "
+        "must not also be written to built-in memory",
+        # recall never feeds built-in memory
+        "Never copy recalled wiki content into built-in memory",
+    ):
+        assert rule in BODY, rule

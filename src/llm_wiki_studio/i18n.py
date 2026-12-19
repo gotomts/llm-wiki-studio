@@ -23,7 +23,7 @@ JA: dict[str, str] = {
     # shell
     "Skip to content": "本文へスキップ",
     "Language": "言語",
-    "Search topics and artifacts": "トピックとアーティファクトを検索",
+    "Search topics, Wiki notes and artifacts": "トピック・Wiki ノート・アーティファクトを検索",
     "Search the stock": "ストックを検索",
     "Search": "検索",
     "Synchronized with Hermes {when}.": "Hermes と同期済み（{when}）。",
@@ -54,9 +54,29 @@ JA: dict[str, str] = {
     # home
     "Your stock": "ストック",
     "What are you looking for?": "何を探していますか？",
-    "A topic, a phrase from the conversation, an artifact title": (
-        "トピック、会話中のフレーズ、アーティファクト名"
+    "A topic, a Wiki note, a phrase from the conversation, an artifact title": (
+        "トピック、Wiki ノート、会話中のフレーズ、アーティファクト名"
     ),
+    "What the stock holds": "ストックの中身",
+    "{n} conversation topic": "会話トピック {n} 件",
+    "{n} conversation topics": "会話トピック {n} 件",
+    "{n} Wiki note": "Wiki ノート {n} 件",
+    "{n} Wiki notes": "Wiki ノート {n} 件",
+    "{n} visual artifact": "ビジュアルアーティファクト {n} 件",
+    "{n} visual artifacts": "ビジュアルアーティファクト {n} 件",
+    "One per conversation thread: what was discussed and decided there.": (
+        "会話スレッドごとに 1 件。そこで話し合ったことと決まったことをまとめます。"
+    ),
+    "Compiled knowledge: small notes curated from conversations, "
+    "each with its sources and history.": (
+        "整理済みの知識。会話から 1 件ずつ小さなノートにまとめ、出典と履歴を残します。"
+    ),
+    "Diagrams and pages made in conversations, with every version kept.": (
+        "会話で作った図やページ。すべてのバージョンを残します。"
+    ),
+    "Wiki notes": "Wiki ノート",
+    "All Wiki notes": "すべての Wiki ノート",
+    "Conversation topics": "会話トピック",
     "Nothing stored yet": "まだ何も保存されていません",
     "Run <code>llm-wiki-studio sync</code> to bring in the configured Discord threads, "
     "or register an HTML file with <code>llm-wiki-studio artifact add</code>.": (
@@ -65,7 +85,7 @@ JA: dict[str, str] = {
     ),
     "Recently updated": "最近の更新",
     "artifact, version {n}": "アーティファクト・バージョン {n}",
-    "topic": "トピック",
+    "conversation topic": "会話トピック",
     "All artifacts": "すべてのアーティファクト",
     "All topics": "すべてのトピック",
     # topics and the knowledge map
@@ -167,13 +187,20 @@ JA: dict[str, str] = {
     "Full view": "全画面",
     # search
     "Search: {query}": "検索: {query}",
-    "Type a topic, a phrase you remember from the conversation, or an artifact title.": (
-        "トピック、会話で覚えているフレーズ、またはアーティファクト名を入力してください。"
+    "Type a topic, a Wiki note, a phrase you remember from the conversation, "
+    "or an artifact title.": (
+        "トピック、Wiki ノート、会話で覚えているフレーズ、またはアーティファクト名を"
+        "入力してください。"
     ),
     'No matches for "{query}"': "「{query}」に一致するものはありません",
-    "Try a word from the thread name, a decision, or an artifact title.": (
-        "スレッド名、決定事項、アーティファクト名に含まれる語で試してください。"
+    "Try a word from a thread name, a decision, a Wiki note or an artifact title.": (
+        "スレッド名、決定事項、Wiki ノート、アーティファクト名に含まれる語で試してください。"
     ),
+    "Results by type: conversation topics, Wiki notes and visual artifacts": (
+        "種類別の結果: 会話トピック、Wiki ノート、ビジュアルアーティファクト"
+    ),
+    "Conversation topic": "会話トピック",
+    "Wiki note": "Wiki ノート",
     'Results for "{query}"': "「{query}」の検索結果",
     "Visual artifact": "ビジュアルアーティファクト",
     # compiled notes and the chronicle

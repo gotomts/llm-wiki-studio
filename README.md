@@ -24,8 +24,11 @@ runs on the same computer as Hermes, without authentication, listening on loopba
   stable key. Registering the current HTML again changes nothing. Any other HTML, even the bytes of
   an earlier version, becomes the next immutable version and the current one, and every earlier
   version stays viewable.
-- **Finds both.** One search covers topics (including phrases from the source conversation) and
-  artifacts. The home page shows recent updates, the artifact shelf and the topics.
+- **Finds all three.** One search covers conversation topics (including phrases from the source
+  conversation), current compiled Wiki notes and visual artifacts, and labels each result with its
+  type. A note is found by its current revision only: superseded text stays in its history and raw
+  captured turns are never results. The home page explains the three kinds, counts each, and shows
+  recent updates, recent Wiki notes, the artifact shelf and the topics.
 - **Compiles a wiki.** Meaningful agent turns are captured into a chronological layer and curated
   through llmwiki-harness into atomic compiled notes (entities, concepts, comparisons, projects and
   queries) with aliases, wikilinks, source turns and revision history. See
@@ -247,7 +250,7 @@ more than one strategy finds something. No semantic or vector strategy exists in
   and their history never change.
 - **Diagnostics.** `/recall` shows the query tokens, strategies, fused results, provenance and
   the exact context block in Japanese or English. It never records recall, and neither does the home
-  search of topics and artifacts, which is otherwise unchanged.
+  search of topics, Wiki notes and artifacts.
 
 ## Evaluation, health and recovery
 
@@ -399,6 +402,9 @@ It also ships the agent memory protocol, so the wiki changes what Hermes answers
   structured answers. It needs `LLM_WIKI_STUDIO_DATA_DIR` set explicitly.
 - **Protocol skill.** `llm-wiki-memory` tells Hermes to recall before answering substantive requests and
   cite the sources, capture only meaningful turns afterwards, and curate in small batches now and then.
+  Built-in memory keeps only compact facts that apply across every task: project decisions,
+  corrections, plans and sourced knowledge captured in Studio are not also written there, and
+  recalled wiki content is never copied into it.
 - **No recursion, no duplicates.** Trivial and delegated turns, Hermes `tool` sessions, Studio's own
   curation sessions and Studio-generated text (recall blocks, curation prompts) are never captured; a
   turn is keyed by source, session and turn id.

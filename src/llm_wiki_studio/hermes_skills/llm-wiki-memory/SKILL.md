@@ -17,8 +17,14 @@ plans and open questions compiled from earlier sessions, each with its sources. 
 session's id is `${HERMES_SESSION_ID}`. Hermes may list these tools as deferred behind
 `tool_search`; call them by their full name anyway, and Hermes routes the call.
 
-The wiki adds to Hermes built-in memory; it does not replace it. Keep using built-in
-memory as usual, and never copy wiki content into it.
+The wiki adds to Hermes built-in memory; it does not replace it. The two hold different
+things:
+
+- Use Hermes built-in memory only for compact facts that apply across every task, such
+  as how the owner prefers to be addressed.
+- Project decisions, corrections, plans and sourced knowledge captured in Studio must
+  not also be written to built-in memory: the wiki keeps them with their sources.
+- Never copy recalled wiki content into built-in memory.
 
 ## 1. Before answering: recall
 
