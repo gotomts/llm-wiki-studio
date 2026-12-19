@@ -147,6 +147,12 @@ def note_key(name: str) -> str:
     return re.sub(r"[\W_]+", "-", folded).strip("-")[:80].strip("-")
 
 
+def mentions(tokens: Iterable[str], *texts: str) -> bool:
+    """True when any engine query token occurs in the texts (the engine's keyword match)."""
+    lowered = "\n".join(texts).lower()
+    return any(token in lowered for token in tokens)
+
+
 def note_type(engine_type: str, name: str) -> NoteType | None:
     if name.endswith(("?", "？")):
         return "query"

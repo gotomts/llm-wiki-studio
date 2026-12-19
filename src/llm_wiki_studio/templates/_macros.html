@@ -10,10 +10,14 @@
 </article>
 {%- endmacro %}
 
-{% macro topic_entry(view, via=None) -%}
+{% macro result_type(kind) -%}
+<span class="result-type result-{{ kind }}">{{ {"topic": _("Conversation topic"), "note": _("Wiki note"), "artifact": _("Visual artifact")}[kind] }}</span>
+{%- endmacro %}
+
+{% macro topic_entry(view, via=None, typed=False) -%}
 {% set t = view.topic %}
 <li class="topic-entry">
-  <h3><a href="/topics/{{ t.id }}">{{ t.title }}</a></h3>
+  <h3>{% if typed %}{{ result_type("topic") }} {% endif %}<a href="/topics/{{ t.id }}">{{ t.title }}</a></h3>
   <p class="abstract">{{ t.summary or _("The summary appears after the next synchronization.") }}</p>
   <p class="entry-meta">
     {{ _("Last discussed {day}.", day=t.last_message_at|day) }}

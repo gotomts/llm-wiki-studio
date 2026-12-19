@@ -1,25 +1,31 @@
 {% extends "base.html" %}
-{% from "_macros.html" import topic_entry with context %}
+{% from "_macros.html" import note_type, result_type, topic_entry with context %}
 {% set section = "search" %}
 {% block title %}{{ _("Search: {query}", query=query) if query else _("Search") }}{% endblock %}
 {% block main %}
 {% if not query.strip() %}
 <h1>{{ _("Search") }}</h1>
-<p class="lede">{{ _("Type a topic, a phrase you remember from the conversation, or an artifact title.") }}</p>
+<p class="lede">{{ _("Type a topic, a Wiki note, a phrase you remember from the conversation, or an artifact title.") }}</p>
 {% elif not results %}
 <h1>{{ _('No matches for "{query}"', query=query) }}</h1>
-<p class="lede">{{ _("Try a word from the thread name, a decision, or an artifact title.") }}</p>
+<p class="lede">{{ _("Try a word from a thread name, a decision, a Wiki note or an artifact title.") }}</p>
 {% else %}
 <h1>{{ _('Results for "{query}"', query=query) }}</h1>
-<ul class="topic-list results">
+<ul class="topic-list results" aria-label="{{ _('Results by type: conversation topics, Wiki notes and visual artifacts') }}">
   {% for r in results %}
   {% if r.hit.kind == "topic" %}
-  {{ topic_entry({"topic": r.hit.topic, "artifacts": r.artifacts}, via=r.hit.via) }}
+  {{ topic_entry({"topic": r.hit.topic, "artifacts": r.artifacts}, via=r.hit.via, typed=True) }}
+  {% elif r.hit.kind == "note" %}{% set n = r.hit.note %}
+  <li class="topic-entry note-entry">
+    <h3>{{ result_type("note") }} <a href="/notes/{{ n.id }}">{{ n.current.name }}</a></h3>
+    <p class="abstract">{{ n.current.content }}</p>
+    <p class="entry-meta">{{ note_type(n.current.type) }} · {{ _("Updated {day}.", day=n.updated_at|day) }}</p>
+  </li>
   {% else %}{% set a = r.hit.artifact %}
   <li class="topic-entry artifact-entry">
-    <h3><a href="/artifacts/{{ a.id }}">{{ a.title }}</a></h3>
+    <h3>{{ result_type("artifact") }} <a href="/artifacts/{{ a.id }}">{{ a.title }}</a></h3>
     {% if a.description %}<p class="abstract">{{ a.description }}</p>{% endif %}
-    <p class="entry-meta">{{ _("Visual artifact") }} · <span class="current-mark">{{ _("Version {n}", n=a.current_version) }}</span> {{ _("updated {day}", day=a.updated_at|day) }}</p>
+    <p class="entry-meta"><span class="current-mark">{{ _("Version {n}", n=a.current_version) }}</span> {{ _("updated {day}", day=a.updated_at|day) }}</p>
   </li>
   {% endif %}
   {% endfor %}

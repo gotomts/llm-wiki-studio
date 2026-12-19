@@ -8,13 +8,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from llmwiki.search.base import query_tokens
 from pydantic import BaseModel
 
 from llm_wiki_studio.artifacts import DEFAULT_MAX_BYTES, ArtifactRepository
 from llm_wiki_studio.curation import Curation
 from llm_wiki_studio.hermes_export import ExportedSession, discord_jump_url
+from llm_wiki_studio.lifecycle import FOLDERS, mentions
 from llm_wiki_studio.models import (
     Artifact,
+    CompiledNote,
     Evidence,
     KnowledgeItem,
     SourceRef,
@@ -24,7 +27,7 @@ from llm_wiki_studio.models import (
     utcnow,
 )
 from llm_wiki_studio.store import RecordStore
-from llm_wiki_studio.wiki import WikiProjection
+from llm_wiki_studio.wiki import NOTES_DIR, WikiProjection
 
 # Topic fields re-read from Hermes on every ingest; everything else is Studio's own state.
 SOURCE_FIELDS = (
@@ -40,15 +43,17 @@ SOURCE_FIELDS = (
 
 
 class SearchHit(BaseModel):
-    kind: Literal["topic", "artifact"]
+    kind: Literal["topic", "note", "artifact"]
     via: Literal["stock", "conversation"] = "stock"
     topic: Topic | None = None
+    note: CompiledNote | None = None  # a current compiled Wiki note
     artifact: Artifact | None = None
 
 
 class RecentItem(BaseModel):
     at: datetime
     topic: Topic | None = None
+    note: CompiledNote | None = None
     artifact: Artifact | None = None
 
 
@@ -284,12 +289,27 @@ class Stock:
         return list(shared.values())
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
-        """Topics and artifacts matching the query; a conversation match surfaces its topic."""
+        """Topics, current compiled Wiki notes and artifacts matching the query, in engine
+        order. A conversation match surfaces its topic. A compiled note counts only in its
+        current folder and only when its current revision matches: text kept in its history
+        is not a current result. Captured chronicle turns are never results."""
+        tokens = query_tokens(query)
         hits: dict[str, SearchHit] = {}  # keeps first-ranked order
-        for name in self.wiki.search(query, top_k=limit * 3):
-            kind, _, record_id = name.partition(".")
+        for found in self.wiki.search(query, top_k=limit * 3):
+            folder, _, name = found.partition("/")
+            kind, dot, record_id = name.partition(".")
             hit: SearchHit | None = None
-            if kind == "topic" and (topic := self.topic(record_id)):
+            if not dot:  # compiled note keys never contain "."
+                note = self.store.get(CompiledNote, name)
+                if (
+                    note
+                    and folder == FOLDERS[note.current.type]
+                    and mentions(tokens, note.current.name, note.current.content)
+                ):
+                    hit = SearchHit(kind="note", note=note)
+            elif folder != NOTES_DIR:
+                continue
+            elif kind == "topic" and (topic := self.topic(record_id)):
                 hit = SearchHit(kind="topic", topic=topic)
             elif kind == "evidence" and (ev := self.store.get(Evidence, record_id)):
                 if topic := self.topic(ev.topic_id):
@@ -298,7 +318,7 @@ class Stock:
                 hit = SearchHit(kind="artifact", artifact=artifact)
             if hit is None:
                 continue
-            key = f"{hit.kind}:{hit.topic.id if hit.topic else record_id}"
+            key = f"{hit.kind}:{hit.topic.id if hit.topic else name}"
             if key not in hits:
                 hits[key] = hit
             elif hit.via == "stock":  # the curated topic itself matched, not only a message
@@ -306,7 +326,9 @@ class Stock:
         return list(hits.values())[:limit]
 
     def recent(self, limit: int = 8) -> list[RecentItem]:
-        items = [RecentItem(at=t.updated_at, topic=t) for t in self.topics()] + [
-            RecentItem(at=a.updated_at, artifact=a) for a in self.artifacts.all()
+        items = [
+            *(RecentItem(at=t.updated_at, topic=t) for t in self.topics()),
+            *(RecentItem(at=n.updated_at, note=n) for n in self.store.all(CompiledNote)),
+            *(RecentItem(at=a.updated_at, artifact=a) for a in self.artifacts.all()),
         ]
         return sorted(items, key=lambda i: i.at, reverse=True)[:limit]

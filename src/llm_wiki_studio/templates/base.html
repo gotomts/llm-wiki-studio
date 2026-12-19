@@ -22,7 +22,7 @@
     </nav>
     {% if section != "home" %}
     <form class="quick-search" action="/search" method="get" role="search">
-      <label class="visually-hidden" for="quick-q">{{ _("Search topics and artifacts") }}</label>
+      <label class="visually-hidden" for="quick-q">{{ _("Search topics, Wiki notes and artifacts") }}</label>
       <input id="quick-q" type="search" name="q" value="{{ query }}" placeholder="{{ _('Search the stock') }}">
       <button type="submit">{{ _("Search") }}</button>
     </form>

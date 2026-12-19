@@ -84,6 +84,17 @@ main > section { margin-top: 2.75rem; }
 .finder-form input { flex: 1; min-width: 0; font-size: 1.1rem; padding: 0.7rem 0.9rem; }
 .finder-form button { font-size: 1.05rem; padding-inline: 1.2rem; }
 
+/* What the stock holds: three kinds of knowledge, each counted and linked */
+.stock-kinds ul { list-style: none; padding: 0; margin: 1.5rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem 1.5rem; max-width: 60rem; }
+.stock-kinds li { border-top: 3px solid var(--rule); padding-top: 0.6rem; min-width: 0; }
+.stock-kinds p { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.95rem; overflow-wrap: anywhere; }
+.stock-kind strong { font-size: 1.1rem; }
+
+/* Search results name their type: conversation topic, Wiki note, visual artifact */
+.result-type { display: inline-block; vertical-align: 0.15em; margin-right: 0.4rem; padding: 0.05rem 0.45rem; border: 1px solid currentColor; border-radius: 3px; font-family: var(--sans); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
+.result-note { color: var(--link); }
+.result-artifact { color: #7a5a00; }
+
 /* Recently updated: dated rows, a real sequence */
 .timeline { list-style: none; padding: 0; margin: 0; max-width: 52rem; border-top: 1px solid var(--rule); }
 .timeline li { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.25rem 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--rule); }
