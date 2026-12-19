@@ -250,6 +250,41 @@ def test_sync_status_is_secondary(client: TestClient) -> None:
     assert client.get("/api/status").json()["matched"] == 1
 
 
+def test_search_api_returns_only_the_current_revision_of_a_note(
+    client: TestClient, studio: Studio
+) -> None:
+    old = {"type": "entity", "name": "Ledger rhythm", "content": "Reviews use the quillwort list."}
+    compile_note(studio, "t1", "Record how the Atlas ledger review works, please.", old)
+    first = studio.lifecycle.note("ledger-rhythm")
+    assert first is not None
+    newer = {**old, "content": "Reviews now use the saxifrage list."}
+    compile_note(studio, "t2", "Correction: the Atlas ledger review changed its list.", newer)
+    note = studio.lifecycle.note("ledger-rhythm")
+    assert note is not None and len(note.history) == 1
+    superseded = note.history[0]
+
+    assert client.get("/api/search", params={"q": "quillwort"}).json() == []
+    hits = client.get("/api/search", params={"q": "saxifrage"}).json()
+    assert [h["kind"] for h in hits] == ["note"]
+    current = note.current
+    assert hits[0]["note"] == {
+        "id": "ledger-rhythm",
+        "type": "entity",
+        "name": "Ledger rhythm",
+        "content": "Reviews now use the saxifrage list.",
+        "links": [],
+        "revision": current.id,
+        "valid_from": current.model_dump(mode="json")["valid_from"],
+        "capture_ids": current.capture_ids,
+        "updated_at": note.model_dump(mode="json")["updated_at"],
+    }
+    payload = json.dumps(hits)
+    for absent in ("quillwort", superseded.id, *superseded.capture_ids, "revisions", "history"):
+        assert absent not in payload, absent
+    page = client.get("/search", params={"q": "saxifrage"}).text
+    assert 'href="/notes/ledger-rhythm"' in page and "Reviews now use the saxifrage list." in page
+
+
 def test_topic_and_search_api(client: TestClient) -> None:
     topic = client.get(f"/api/topics/{TOPIC}").json()
     assert topic["topic"]["title"] == CURATION["title"]

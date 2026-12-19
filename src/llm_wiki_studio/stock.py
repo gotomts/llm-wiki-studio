@@ -20,6 +20,7 @@ from llm_wiki_studio.models import (
     CompiledNote,
     Evidence,
     KnowledgeItem,
+    NoteType,
     SourceRef,
     Topic,
     content_hash,
@@ -42,11 +43,41 @@ SOURCE_FIELDS = (
 )
 
 
+class NoteResult(BaseModel):
+    """A compiled Wiki note as a current search result: its current revision only.
+    Superseded names, text, sources and history stay on the note's own page."""
+
+    id: str
+    type: NoteType
+    name: str
+    content: str
+    links: list[str]
+    revision: str
+    valid_from: datetime
+    capture_ids: list[str]
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, note: CompiledNote) -> NoteResult:
+        current = note.current
+        return cls(
+            id=note.id,
+            type=current.type,
+            name=current.name,
+            content=current.content,
+            links=current.links,
+            revision=current.id,
+            valid_from=current.valid_from,
+            capture_ids=current.capture_ids,
+            updated_at=note.updated_at,
+        )
+
+
 class SearchHit(BaseModel):
     kind: Literal["topic", "note", "artifact"]
     via: Literal["stock", "conversation"] = "stock"
     topic: Topic | None = None
-    note: CompiledNote | None = None  # a current compiled Wiki note
+    note: NoteResult | None = None
     artifact: Artifact | None = None
 
 
@@ -306,7 +337,7 @@ class Stock:
                     and folder == FOLDERS[note.current.type]
                     and mentions(tokens, note.current.name, note.current.content)
                 ):
-                    hit = SearchHit(kind="note", note=note)
+                    hit = SearchHit(kind="note", note=NoteResult.of(note))
             elif folder != NOTES_DIR:
                 continue
             elif kind == "topic" and (topic := self.topic(record_id)):

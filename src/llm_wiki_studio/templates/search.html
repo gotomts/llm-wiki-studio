@@ -17,9 +17,9 @@
   {{ topic_entry({"topic": r.hit.topic, "artifacts": r.artifacts}, via=r.hit.via, typed=True) }}
   {% elif r.hit.kind == "note" %}{% set n = r.hit.note %}
   <li class="topic-entry note-entry">
-    <h3>{{ result_type("note") }} <a href="/notes/{{ n.id }}">{{ n.current.name }}</a></h3>
-    <p class="abstract">{{ n.current.content }}</p>
-    <p class="entry-meta">{{ note_type(n.current.type) }} · {{ _("Updated {day}.", day=n.updated_at|day) }}</p>
+    <h3>{{ result_type("note") }} <a href="/notes/{{ n.id }}">{{ n.name }}</a></h3>
+    <p class="abstract">{{ n.content }}</p>
+    <p class="entry-meta">{{ note_type(n.type) }} · {{ _("Updated {day}.", day=n.updated_at|day) }}</p>
   </li>
   {% else %}{% set a = r.hit.artifact %}
   <li class="topic-entry artifact-entry">
