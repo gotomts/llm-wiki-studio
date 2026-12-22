@@ -80,7 +80,7 @@ Do not capture:
 
 ## 4. Curation runs by itself
 
-Every captured turn starts one small, bounded curation run in Studio, so you never need
+Every captured turn asks Studio for a small, bounded curation run, so you never need
 to curate. Call `mcp__llm_wiki_studio__memory_curate` only when the owner asks for it;
 if it answers `busy`, a run is already in progress. `mcp__llm_wiki_studio__memory_stats`
 shows pending, never-attempted, failed and held turns and when curation last ran.

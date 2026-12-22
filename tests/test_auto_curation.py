@@ -8,7 +8,9 @@ Spawned curation processes are collected so every test waits for them to finish.
 
 import json
 import subprocess
+import sys
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -20,7 +22,7 @@ from llm_wiki_studio.config import Settings
 from llm_wiki_studio.lifecycle import MAX_BATCH
 from llm_wiki_studio.memory import CaptureInput, CurateInput, MemoryService
 from llm_wiki_studio.models import Capture, CompiledNote
-from llm_wiki_studio.studio import Studio
+from llm_wiki_studio.studio import AUTO_RUNS, LOCK_FILE, REQUEST_FILE, Studio
 from tests.conftest import FakeHermes
 
 SESSION = "20261201_090000_auto0001"
@@ -87,10 +89,12 @@ def test_meaningful_captures_curate_themselves_without_memory_curate(
     settings: Settings, curator: FakeHermes, spawned: list[subprocess.Popen[Any]]
 ) -> None:
     service = memory(settings)
-    results = [service.capture(turn(n)) for n in range(3)]
+    results = []
+    for n in range(3):  # turns at a conversation's pace: each run ends before the next turn
+        results.append(service.capture(turn(n)))
+        settle(spawned)
     assert [r.status for r in results] == ["captured"] * 3
     assert all(r.curation_requested for r in results)
-    settle(spawned)
     assert len(spawned) == 3  # one bounded run per captured turn
     stats = service.stats().captures
     assert (stats.total, stats.curated, stats.pending, stats.failed) == (3, 3, 0, 0)
@@ -196,6 +200,88 @@ def test_a_contradicting_turn_stays_held_from_automatic_curation(
 
 
 # -- concurrency ----------------------------------------------------------------------
+
+
+HOLD = "import fcntl, sys, time; f = open(sys.argv[1], 'a'); fcntl.flock(f, fcntl.LOCK_EX); "
+HOLD += "print('held', flush=True); time.sleep(60)"
+
+
+def wait_for_chat(fake: FakeHermes) -> None:
+    deadline = time.monotonic() + 30
+    while not chats(fake) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert chats(fake), "the curation run never reached the curator"
+
+
+def test_a_burst_of_captures_coalesces_into_one_bounded_curation_process(
+    settings: Settings,
+    curator: FakeHermes,
+    spawned: list[subprocess.Popen[Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_HERMES_CHAT_SECONDS", "0.5")  # a slow model call
+    service = memory(settings)
+    # Two turns before the owner has even started: it took the lock from the first.
+    assert service.capture(turn(0)).curation_requested
+    assert service.capture(turn(1)).curation_requested
+    wait_for_chat(curator)  # its run is under way
+    burst = [service.capture(turn(n)) for n in range(2, 10)]
+    assert all(r.status == "captured" and r.curation_requested for r in burst)
+    assert len(spawned) == 1  # every request coalesced: no second process, no waiters
+    assert service.curate(CurateInput()).busy  # manual curation never queues behind it
+    settle(spawned)
+    stats = service.stats().captures
+    # The run and one continuation for the burst, 2 turns each; the rest waits.
+    assert (stats.total, stats.curated, stats.pending, stats.failed) == (10, 4, 6, 0)
+    assert chats(curator) == 4
+    service.capture(turn(10))  # the next ordinary turn keeps the backlog moving
+    settle(spawned)
+    assert len(spawned) == 2
+    after = service.stats().captures
+    assert (after.total, after.curated, after.pending) == (11, 6, 5)
+
+
+def test_an_owner_serves_requests_made_during_its_runs_only_a_bounded_number_of_times(
+    settings: Settings,
+) -> None:
+    backlog = memory(settings, auto=0)
+    for n in range(10):  # turns already pending; no owner was started for them
+        backlog.capture(turn(n))
+    studio = memory(settings, auto=1).studio
+    request = settings.data_dir / REQUEST_FILE
+
+    def curator_while_turns_keep_coming(prompt: str) -> str:
+        request.touch()  # another turn asked for curation during this run
+        return json.dumps([ITEM])
+
+    studio._hermes_generate = curator_while_turns_keep_coming  # type: ignore[method-assign]
+    lock = studio._lock(wait=False)
+    assert lock is not None
+    runs = studio.serve_requests(lock)
+    assert [r.curated for r in runs] == [1] * AUTO_RUNS  # then it makes way
+    assert studio.curate(1).curated == 1  # the lock was let go
+    assert request.exists()  # the last request stays for the next owner
+
+
+def test_a_crashed_curation_process_never_blocks_later_curation(
+    settings: Settings, curator: FakeHermes, spawned: list[subprocess.Popen[Any]]
+) -> None:
+    service = memory(settings)
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(settings.data_dir / LOCK_FILE)],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+    assert service.capture(turn(1)).curation_requested  # left to the (doomed) owner
+    assert spawned == []
+    holder.kill()
+    holder.wait()
+    service.capture(turn(2))
+    assert len(spawned) == 1
+    settle(spawned)
+    stats = service.stats().captures
+    assert (stats.total, stats.curated, stats.pending) == (2, 2, 0)
 
 
 def test_concurrent_curation_runs_never_curate_a_turn_twice(

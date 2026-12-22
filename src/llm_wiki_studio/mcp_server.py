@@ -57,7 +57,7 @@ TOOLS: dict[str, tuple[str, type[BaseModel], str]] = {
         "stored, and capturing the same turn again changes nothing. When the owner's message "
         "contradicts a recalled note, list it in `contradicts` with the recalled revision: "
         "Studio opens a conflict and changes nothing until the owner authorizes memory_correct. "
-        "A newly captured turn starts one bounded curation run by itself.",
+        "A newly captured turn asks for bounded curation by itself.",
     ),
     "memory_curate": (
         "curate",

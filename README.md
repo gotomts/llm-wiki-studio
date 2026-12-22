@@ -187,18 +187,25 @@ its own records stay authoritative.
   until the next one starts, so the newest statement is current and earlier ones stay as history
   with their own source turns. A turn is reconciled once, even if two callers curate it.
 - **Automatic curation.** Curation keeps pace with capture without anyone calling it. Each newly
-  captured turn from the memory protocol (`memory_capture`, after its record is committed) starts
-  one detached `curate --auto` process that curates at most `LLM_WIKI_STUDIO_AUTO_CURATE` turns
-  (default 2, so the backlog shrinks by one with every new turn; `0` turns it off). It runs apart
-  from the MCP request and server that started it, so neither Hermes's tool timeout nor a server
-  restart cuts it short. Excluded and duplicate turns start nothing, and held turns are never
-  curated. A failed run never touches the captured turn: its error is recorded on the turn, which
-  is retried after newer turns. A run that cannot start leaves the turn pending; a crash leaves
-  its output in `curation.log` in the data directory.
+  captured turn from the memory protocol (`memory_capture`, after its record is committed) asks
+  for curation, without waiting: it touches `curation.request` in the data directory and, only if
+  no curation run is in progress, takes the curation lock and hands it to one detached
+  `curate --auto` process, the owner. The owner runs apart from the MCP request and server that
+  started it, so neither Hermes's tool timeout nor a server restart cuts it short. Each of its runs
+  curates at most `LLM_WIKI_STUDIO_AUTO_CURATE` turns (default 2, so turns at a conversation's pace
+  shrink the backlog by one each; `0` turns it off). It clears the request as a run starts and
+  runs once more if a request arrived meanwhile, two runs at most; a burst of turns therefore
+  leaves its excess for the next turn or a catch-up. There is never more than one owner per data
+  directory and never a queue of waiting processes. Excluded and duplicate turns ask for nothing,
+  and held turns are never curated. A failed run never touches the captured turn: its error is
+  recorded on the turn, which is retried after newer turns. An owner that cannot start leaves the
+  turn pending; a crash leaves its output in `curation.log`, and a leftover request only costs the
+  next owner one bounded run.
 - **One curation run at a time.** Every run (automatic, `curate`, `memory_curate`, `POST
   /api/curate`) holds an exclusive lock on `curation.lock` in the data directory, so no turn is sent
-  to the curator twice. The kernel releases it when its process exits. Automatic runs and the CLI
-  wait their turn; `memory_curate` and `POST /api/curate` answer `"busy": true` at once instead.
+  to the curator twice. The kernel releases it when its process exits, so a crashed run never
+  blocks curation. `curate` and catch-up runs wait for the run in progress (at most an owner's two
+  bounded runs); `memory_curate` and `POST /api/curate` answer `"busy": true` at once instead.
 - **Catch-up.** `curate --catch-up` works off an existing backlog in bounded runs, still one prompt
   per turn, releasing the lock between runs. It stops when nothing is pending, after
   `--max-batches` runs, or when a run curates nothing (only failing turns remain).

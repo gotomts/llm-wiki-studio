@@ -72,7 +72,7 @@ class CaptureInput(BaseModel):
 
 class CaptureOutput(CaptureResult):
     conflicts: list[ConflictView] = []
-    curation_requested: bool = False  # a bounded curation run started for the backlog
+    curation_requested: bool = False  # bounded curation started, or left to the run under way
 
 
 class RecallOutput(RecallContext):
@@ -197,9 +197,9 @@ class MemoryService:
     def capture(self, turn: CaptureInput) -> CaptureOutput:
         """Store the turn and its contradictions atomically: never curatable in between.
 
-        Once it is committed, a newly captured turn starts one bounded curation run of
-        the backlog, so curation keeps pace with capture without a `memory_curate`
-        call. Whatever happens to that run, the captured turn stays.
+        Once it is committed, a newly captured turn asks for bounded curation of the
+        backlog (see `Studio.request_curation`), so curation keeps pace with capture
+        without a `memory_curate` call. Whatever happens to it, the captured turn stays.
         """
         with self.studio.stock.store.transaction():
             result = self.studio.lifecycle.capture(

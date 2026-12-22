@@ -138,6 +138,7 @@ elif args[:2] == ["sessions", "export"]:
     Path(args[-1]).write_text(json.dumps(match[0]) + "\n")
     print(f"Exported 1 session to {args[-1]}")
 elif args[:1] == ["chat"]:
+    time.sleep(float(os.environ.get("FAKE_HERMES_CHAT_SECONDS", "0")))  # a slow model
     prompt = sys.stdin.read()
     if path := os.environ.get("FAKE_HERMES_PROMPT"):
         Path(path).write_text(prompt)

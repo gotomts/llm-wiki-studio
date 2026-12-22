@@ -105,14 +105,17 @@ def _curate(studio: Studio, args: argparse.Namespace) -> int:
     """One run (waiting for a run in progress), or `--catch-up` runs, one JSON line each.
 
     Fails when a catch-up run curates nothing while turns are still pending."""
-    limit = studio.settings.auto_curate if args.auto else args.limit
+    if args.auto:  # the owner of automatic curation, holding the lock it was handed
+        for run in studio.serve_requests(os.fdopen(args.lock_fd, "a")):
+            print(run.model_dump_json())
+        return 0
     if not args.catch_up:
-        print(studio.curate(limit, wait=True).model_dump_json())
+        print(studio.curate(args.limit, wait=True).model_dump_json())
         return 0
     if args.max_batches < 1:
         raise CurationLimitError("--max-batches must be at least 1")
     stuck = False
-    for run in studio.catch_up(limit, args.max_batches):
+    for run in studio.catch_up(args.limit, args.max_batches):
         pending = studio.lifecycle.pending()
         print(json.dumps({**run.model_dump(mode="json"), "pending": pending}))
         stuck = run.curated == 0 and pending > 0
@@ -172,6 +175,7 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
         help="repeat bounded runs until nothing is pending or a run makes no progress",
     )
     mode.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)  # after capture
+    curate.add_argument("--lock-fd", type=int, help=argparse.SUPPRESS)  # handed by capture
     curate.add_argument(
         "--max-batches", type=int, default=10, help="most runs of one --catch-up (default 10)"
     )
