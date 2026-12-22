@@ -14,6 +14,11 @@ what the derived vault cannot know:
 - A hard token budget. The context block is measured with the engine's own
   `estimate_tokens` as a whole, so it never exceeds the requested budget, and each
   entry carries a source marker that truncation never cuts.
+- Evidence coverage. Results are ordered by the share of query tokens one piece of
+  evidence holds, then in fused order. That evidence is a note's current text, or one
+  captured turn of a chronicle day: a day pools every turn of that day, any project's,
+  and must not be credited with tokens that only different turns hold together. A note
+  reached only through links has the coverage of the best matching note linking it.
 - Bookkeeping after the fact. Recall is recorded in the engine's memory-strength table
   only for results actually returned or assembled, never for dropped ones, and never
   in a record: memory strength is derived engine metadata.
@@ -90,6 +95,7 @@ class RecallHit(BaseModel):
     score: float
     via: list[Strategy]
     strength: float | None  # the engine's memory strength; None if never recalled
+    coverage: float  # share of query tokens in its best single piece of evidence
     provenance: Provenance
     history: list[NoteRevision] = []  # superseded revisions, only when requested
 
@@ -151,6 +157,7 @@ class Recall:
         )
         authority = _Authority(self.lifecycle, query_tokens(query.query), query.include_history)
         hits = [hit for r in raw if (hit := authority.hit(r)) is not None]
+        hits.sort(key=lambda hit: -hit.coverage)  # stable: fused order within a coverage
         return Retrieval(
             **query.model_dump(),
             query_tokens=query_tokens(query.query),
@@ -166,9 +173,9 @@ class _Authority:
     def __init__(self, lifecycle: Lifecycle, tokens: list[str], history: bool) -> None:
         self.notes = {n.id: n for n in lifecycle.notes()}
         self.captures = lifecycle.captures()
-        self.tokens = tokens
+        self.tokens = list(dict.fromkeys(tokens))
         self.history = history
-        self._reach: set[str] | None = None
+        self._reach: dict[str, float] | None = None
 
     def hit(self, result: dict[str, Any]) -> RecallHit | None:
         path = str(result.get("path", ""))
@@ -190,33 +197,46 @@ class _Authority:
     def _matches(self, *texts: str) -> bool:
         return mentions(self.tokens, *texts)
 
-    def _seed(self, note: CompiledNote) -> bool:
-        """The note matches the query in its current text (or, if asked, its history)."""
-        current = note.current
-        return self._matches(current.name, current.content) or (
-            # The vault's history lists each superseded revision's name and text.
-            self.history and self._matches(*(f"{r.name}\n{r.content}" for r in note.history))
-        )
+    def _coverage(self, *texts: str) -> float:
+        """The share of query tokens the texts hold, by the engine's keyword match."""
+        lowered = "\n".join(texts).lower()
+        return sum(t in lowered for t in self.tokens) / len(self.tokens) if self.tokens else 0.0
 
-    def _reachable(self) -> set[str]:
+    def _seed(self, note: CompiledNote) -> float:
+        """How much of the query the note's current text (or, if asked, its history)
+        holds; 0 when it does not match."""
+        current = note.current
+        found = self._coverage(current.name, current.content)
+        if self.history:  # the vault's history lists each superseded name and text
+            found = max([found, *(self._coverage(r.name, r.content) for r in note.history)])
+        return found
+
+    def _reachable(self) -> dict[str, float]:
         """Notes the engine's graph strategy may reach from a matching note through
-        current explicit links: forward links, backlinks and links of forward links.
-        A seed the engine found in a stale file or in history reaches nothing."""
+        current explicit links (forward links, backlinks and links of forward links),
+        each with the best coverage of a matching note that reaches it. A seed the
+        engine found in a stale file or in history reaches nothing."""
         if self._reach is None:
             forward = {
                 k: {note_key(name) for name in n.current.links} - {k} for k, n in self.notes.items()
             }
-            seeds = {k for k, n in self.notes.items() if self._seed(n)}
-            hop1 = {t for s in seeds for t in forward[s]}
-            hop2 = {t for f in hop1 for t in forward.get(f, set())}
-            back = {k for k, targets in forward.items() if targets & seeds}
-            self._reach = hop1 | hop2 | back
+            self._reach = {}
+            for seed, note in self.notes.items():
+                if not (found := self._seed(note)):
+                    continue
+                hop1 = forward[seed]
+                hop2 = {t for f in hop1 for t in forward.get(f, set())}
+                back = {k for k, targets in forward.items() if seed in targets}
+                for key in hop1 | hop2 | back:
+                    self._reach[key] = max(found, self._reach.get(key, 0.0))
         return self._reach
 
     def _note(self, note: CompiledNote, common: dict[str, Any]) -> RecallHit | None:
         current = note.current
-        by_graph = "graph" in common["via"] and note.id in self._reachable()
-        if not (by_graph or self._seed(note)):
+        coverage = self._seed(note)
+        if not coverage and "graph" in common["via"]:
+            coverage = self._reachable().get(note.id, 0.0)
+        if not coverage:
             return None  # matched only superseded history, or reached from a stale seed
         captures = [c for c in self.captures if c.id in current.capture_ids]
         return RecallHit(
@@ -225,6 +245,7 @@ class _Authority:
             snippet=clip(current.content, SNIPPET_CHARS),
             provenance=_provenance(note.id, captures, current.id),
             history=note.history if self.history else [],
+            coverage=coverage,
             **common,
         )
 
@@ -242,12 +263,14 @@ class _Authority:
         ]
         if not turns:
             return None
-        first = turns[0]
+        coverage = {c.id: self._coverage(c.user, c.assistant) for c in turns}
+        best = max(turns, key=lambda c: coverage[c.id])  # the oldest of the best turns
         return RecallHit(
             kind="chronicle",
             title=f"Chronicle {stem}",
-            snippet=clip(f"User: {first.user} Assistant: {first.assistant}", SNIPPET_CHARS),
+            snippet=clip(f"User: {best.user} Assistant: {best.assistant}", SNIPPET_CHARS),
             provenance=_provenance(None, turns),
+            coverage=coverage[best.id],
             **common,
         )
 

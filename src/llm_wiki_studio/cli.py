@@ -101,6 +101,27 @@ def _capture(studio: Studio, args: argparse.Namespace) -> None:
     print(studio.lifecycle.capture(turn).model_dump_json())
 
 
+def _curate(studio: Studio, args: argparse.Namespace) -> int:
+    """One run (waiting for a run in progress), or `--catch-up` runs, one JSON line each.
+
+    Fails when a catch-up run curates nothing while turns are still pending."""
+    if args.auto:  # the owner of automatic curation, holding the lock it was handed
+        for run in studio.serve_requests(os.fdopen(args.lock_fd, "a")):
+            print(run.model_dump_json())
+        return 0
+    if not args.catch_up:
+        print(studio.curate(args.limit, wait=True).model_dump_json())
+        return 0
+    if args.max_batches < 1:
+        raise CurationLimitError("--max-batches must be at least 1")
+    stuck = False
+    for run in studio.catch_up(args.limit, args.max_batches):
+        pending = studio.lifecycle.pending()
+        print(json.dumps({**run.model_dump(mode="json"), "pending": pending}))
+        stuck = run.curated == 0 and pending > 0
+    return 1 if stuck else 0
+
+
 def _parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="llm-wiki-studio", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -147,6 +168,17 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
     capture.add_argument("--source-url", help="https:// link to the turn")
     curate = sub.add_parser("curate", help="compile pending captured turns into wiki notes")
     curate.add_argument("--limit", type=int, default=MAX_BATCH, help="turns per run")
+    mode = curate.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--catch-up",
+        action="store_true",
+        help="repeat bounded runs until nothing is pending or a run makes no progress",
+    )
+    mode.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)  # after capture
+    curate.add_argument("--lock-fd", type=int, help=argparse.SUPPRESS)  # handed by capture
+    curate.add_argument(
+        "--max-batches", type=int, default=10, help="most runs of one --catch-up (default 10)"
+    )
     sub.add_parser("rebuild-vault", help="delete and rebuild the derived llmwiki vault")
     graph = sub.add_parser("graph", help="maintain or inspect the compiled-note link graph")
     graph_actions = graph.add_subparsers(dest="action", required=True)
@@ -324,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "capture":
             _capture(studio, args)
         elif args.command == "curate":
-            print(studio.curate(args.limit).model_dump_json())
+            return _curate(studio, args)
         elif args.command == "backup":
             print(backup.export(studio.stock, args.output).model_dump_json(indent=2))
         elif args.command == "health":

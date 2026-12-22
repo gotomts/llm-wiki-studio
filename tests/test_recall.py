@@ -269,6 +269,96 @@ def test_superseded_chronicle_turns_stay_out_of_current_recall(studio: Studio) -
     }
 
 
+def other_project_day(studio: Studio, at: datetime) -> list[str]:
+    """Same-day turns of an unrelated project that share common query words."""
+    return [
+        capture(
+            studio,
+            f"borealis-{n}",
+            f"Borealis standup {n}: the Borealis billing backup job failed; policy review moved.",
+            at + timedelta(minutes=n),
+        )
+        for n in range(6)
+    ]
+
+
+ALL = ("keyword", "graph", "temporal")
+SMALL = ((5, 1000), (1, 250))  # (top_k, token budget): roomy, and room for one entry
+
+
+def atlas_note(studio: Studio, *extra: dict[str, str]) -> None:
+    """The Atlas backup decision, compiled into a note (plus any linked notes)."""
+    capture(
+        studio, "atlas-1", "Decision: Atlas nightly backups go to the cold archive bucket.", NOW
+    )
+    note = item("concept", "Atlas backup policy", "Atlas backs up nightly to cold archive.")
+    assert studio.lifecycle.curate(lambda prompt: json.dumps([note, *extra])).curated
+
+
+def first_entry(ctx: RecallContext) -> str:
+    return ctx.context.split("\n### ")[1]
+
+
+def test_a_relevant_note_beats_unrelated_same_day_chronicle(studio: Studio) -> None:
+    atlas_note(studio)
+    unrelated = other_project_day(studio, NOW - timedelta(hours=6))  # still uncurated
+    for top_k, budget in SMALL:
+        ctx = studio.recall.context(
+            ContextQuery(query="Atlas backup policy", top_k=top_k, token_budget=budget)
+        )
+        assert ctx.results[0].provenance.note == "atlas-backup-policy", (top_k, budget)
+        assert first_entry(ctx).startswith("Atlas backup policy")
+        assert "Borealis" not in first_entry(ctx)
+        assert not set(unrelated) & set(ctx.results[0].provenance.captures)
+    wide = studio.recall.retrieve(q("Atlas backup policy", *ALL))
+    assert "chronicle" in [h.kind for h in wide.results]  # still found, after the note
+
+
+def test_a_strongly_relevant_chronicle_beats_a_weakly_related_note(studio: Studio) -> None:
+    atlas_note(studio)  # shares only "backup" with the query
+    unrelated = other_project_day(studio, NOW - timedelta(hours=6))
+    for top_k, budget in SMALL:
+        ctx = studio.recall.context(
+            ContextQuery(query="Borealis billing backup", top_k=top_k, token_budget=budget)
+        )
+        assert ctx.results[0].kind == "chronicle", (top_k, budget)
+        assert first_entry(ctx).startswith("Chronicle") and "Borealis" in first_entry(ctx)
+        assert set(unrelated) <= set(ctx.results[0].provenance.captures)
+    wide = studio.recall.retrieve(q("Borealis billing backup", *ALL))
+    assert "atlas-backup-policy" in keys(wide)  # the weak note is still found, after it
+    order = [(h.coverage, h.score) for h in wide.results]
+    assert order == sorted(order, reverse=True)  # coverage, then fused score
+
+
+def test_linked_notes_of_a_weak_match_never_crowd_out_chronicle(studio: Studio) -> None:
+    neighbours = [
+        item("concept", f"Atlas area {n}", f"Atlas area {n} of the plan.") for n in "ABCD"
+    ]
+    hub = item(
+        "project",
+        "Atlas runbook",
+        "The backup runbook: " + " ".join(f"[[Atlas area {n}]]" for n in "ABCD"),
+    )
+    atlas_note(studio, hub, *neighbours)
+    other_project_day(studio, NOW - timedelta(hours=6))
+    found = studio.recall.retrieve(q("Borealis billing backup", *ALL, top_k=2))
+    assert found.results[0].kind == "chronicle", keys(found)
+    wide = studio.recall.retrieve(q("Borealis billing backup", *ALL, top_k=10))
+    linked = [h for h in wide.results if h.provenance.note and h.provenance.note != "atlas-runbook"]
+    # Reached through the weak runbook match, they rank only as well as it does.
+    assert linked and all(h.coverage == pytest.approx(1 / 3) for h in linked)
+
+
+def test_chronicle_stays_the_fallback_when_no_note_matches(studio: Studio) -> None:
+    atlas_note(studio)
+    unrelated = other_project_day(studio, NOW - timedelta(hours=6))
+    found = studio.recall.retrieve(q("Borealis standup", *ALL, top_k=1))
+    assert [h.kind for h in found.results] == ["chronicle"]
+    assert set(found.results[0].provenance.captures) == set(unrelated)
+    ctx = studio.recall.context(ContextQuery(query="Borealis standup", top_k=1, token_budget=250))
+    assert ctx.included == [found.results[0].path]
+
+
 def capture_id(studio: Studio, turn_id: str) -> str:
     return next(c.id for c in studio.lifecycle.captures() if c.source.message_uid == turn_id)
 

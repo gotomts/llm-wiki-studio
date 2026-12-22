@@ -9,6 +9,7 @@ import json
 import os
 import shlex
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -238,6 +239,11 @@ def test_cli_enable_requires_an_explicit_data_directory(
     assert config(home) == UNRELATED and writes(fake_hermes) == []
 
 
+def hermes_homes(fake: FakeHermes, command: str) -> list[str]:
+    calls = [json.loads(line) for line in fake.log.read_text().splitlines()]
+    return [c["hermes_home"] for c in calls if c["argv"][:1] == [command]]
+
+
 def test_the_mcp_launched_curator_uses_the_enabled_profile(
     settings: Settings, home: Path, fake_hermes: FakeHermes, tmp_path: Path
 ) -> None:
@@ -247,15 +253,16 @@ def test_the_mcp_launched_curator_uses_the_enabled_profile(
     fakes = {k: v for k, v in os.environ.items() if k.startswith("FAKE_HERMES_")}
     # Hermes filters the stdio environment: PATH, HOME and the like, plus the entry's env.
     launched = {"PATH": str(tmp_path / "no-bin"), "HOME": str(user_home), **fakes, **entry["env"]}
-    session(
+    session(  # the captured turn starts the curator on its own
         settings.data_dir,
         ("memory_capture", capture_args()),
-        ("memory_curate", {"limit": 1}),
         command=[entry["command"], *entry["args"]],
         env=launched,
     )
+    deadline = time.monotonic() + 30
+    while not (chats := hermes_homes(fake_hermes, "chat")) and time.monotonic() < deadline:
+        time.sleep(0.1)
     calls = [json.loads(line) for line in fake_hermes.log.read_text().splitlines()]
-    chats = [c["hermes_home"] for c in calls if c["argv"][:1] == ["chat"]]
     assert chats and set(chats) == {str(home)}  # the curator ran in the enabled profile
     assert str(user_home / ".hermes") not in {c["hermes_home"] for c in calls}
 

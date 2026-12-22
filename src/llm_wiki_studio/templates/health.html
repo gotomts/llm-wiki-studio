@@ -16,6 +16,8 @@
   <dl class="facts">
     <dt>{{ _("State") }}</dt><dd>{{ labels[a.status] }}</dd>
     <dt>{{ _("Captured turns") }}</dt><dd>{{ _("{total} in total: {curated} curated, {pending} pending, {failed} failed, {held} held by a conflict", total=a.captures.total, curated=a.captures.curated, pending=a.captures.pending, failed=a.captures.failed, held=a.captures.held) }}</dd>
+    {% set c = a.captures %}{% set never = _("never") %}
+    <dt>{{ _("Curation progress") }}</dt><dd>{{ _("{n} pending never attempted; last captured {captured}, last attempted {attempted}, last curated {curated}", n=c.never_attempted, captured=(c.last_captured_at|when) if c.last_captured_at else never, attempted=(c.last_attempted_at|when) if c.last_attempted_at else never, curated=(c.last_curated_at|when) if c.last_curated_at else never) }}</dd>
     <dt>{{ _("Compiled notes") }}</dt><dd>{{ _("{current} current, {superseded} superseded revisions", current=a.notes.current, superseded=a.notes.superseded) }}</dd>
     <dt>{{ _("Conflicts") }}</dt><dd>{{ _("{open} open, {applied} applied, {stale} stale", open=a.conflicts.open, applied=a.conflicts.applied, stale=a.conflicts.stale) }}</dd>
     <dt>{{ _("Artifacts") }}</dt><dd>{{ _("{artifacts} artifacts, {versions} stored versions", artifacts=a.artifacts.artifacts, versions=a.artifacts.versions) }}</dd>

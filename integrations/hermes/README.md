@@ -9,7 +9,7 @@ enabled only by an explicit command naming one Hermes home.
 | --- | --- | --- |
 | Hermes → Studio (knowledge) | `hermes sessions list` / `hermes sessions export --redact` | `llm-wiki-studio sync` reads the configured Discord threads and curates topics. |
 | Hermes → Studio (artifacts) | the `llm-wiki-studio-artifacts` skill in this folder | When asked for a visual HTML explanation, Hermes stores it with `llm-wiki-studio artifact add` and replies with the Studio URL. |
-| Hermes ↔ Studio (memory) | the `llm_wiki_studio` MCP stdio server and the `llm-wiki-memory` skill | Hermes recalls wiki knowledge before answering, captures meaningful turns afterwards and curates now and then. |
+| Hermes ↔ Studio (memory) | the `llm_wiki_studio` MCP stdio server and the `llm-wiki-memory` skill | Hermes recalls wiki knowledge before answering, captures meaningful turns afterwards; each captured turn asks Studio for bounded curation. |
 
 Studio's own curation calls (`hermes chat --source tool`) are recorded and excluded from
 synchronization, so Studio never ingests its own output.

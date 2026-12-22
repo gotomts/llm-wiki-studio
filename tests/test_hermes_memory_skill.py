@@ -32,7 +32,8 @@ def test_skill_states_the_protocol_rules() -> None:
         "Before answering",  # recall first
         "After a meaningful answer",  # capture after
         "Do not capture",  # exclusions
-        "at most once per",  # bounded, periodic curation
+        "Curation runs by itself",  # Studio curates after capture
+        "only when the owner asks",  # memory_curate is not routine
         "Cite",  # provenance use
         "contradicts",  # conflict path
         "explicitly approves",  # authorization

@@ -1,6 +1,6 @@
 ---
 name: llm-wiki-memory
-description: "LLM Wiki Studio memory protocol: recall wiki knowledge before answering, capture meaningful turns after, curate periodically, and correct the wiki only with the owner's explicit approval."
+description: "LLM Wiki Studio memory protocol: recall wiki knowledge before answering, capture meaningful turns after (Studio curates them by itself), and correct the wiki only with the owner's explicit approval."
 version: 0.1.0
 author: LLM Wiki Studio
 license: MIT
@@ -78,11 +78,12 @@ Do not capture:
   Studio generated;
 - secrets, credentials or tokens.
 
-## 4. Periodically: curate
+## 4. Curation runs by itself
 
-Call `mcp__llm_wiki_studio__memory_curate` at most once per conversation, at a natural
-pause after several captures, never after every turn. Keep the default `limit`.
-`mcp__llm_wiki_studio__memory_stats` shows how many turns are pending, held or failed.
+Every captured turn asks Studio for a small, bounded curation run, so you never need
+to curate. Call `mcp__llm_wiki_studio__memory_curate` only when the owner asks for it;
+if it answers `busy`, a run is already in progress. `mcp__llm_wiki_studio__memory_stats`
+shows pending, never-attempted, failed and held turns and when curation last ran.
 
 ## When the tools are not available
 

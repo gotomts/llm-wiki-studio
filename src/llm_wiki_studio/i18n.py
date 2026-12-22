@@ -415,6 +415,12 @@ JA: dict[str, str] = {
         "合計 {total} 件：整理済み {curated} 件、未整理 {pending} 件、失敗 {failed} 件、"
         "矛盾で保留 {held} 件"
     ),
+    "Curation progress": "整理の進行",
+    "{n} pending never attempted; last captured {captured}, last attempted {attempted}, "
+    "last curated {curated}": (
+        "未整理のうち未試行 {n} 件：最終記録 {captured}、最終試行 {attempted}、最終整理 {curated}"
+    ),
+    "never": "なし",
     "{current} current, {superseded} superseded revisions": (
         "現行 {current} 件、置き換え済みの版 {superseded} 件"
     ),
