@@ -163,14 +163,14 @@ def test_partial_coverage_fails_the_gate(tmp_path: Path) -> None:
 
 def test_an_unexpected_conflict_fails_the_gate(tmp_path: Path) -> None:
     def expect_no_conflict(questions: dict[str, Any]) -> None:
-        questions["q04"]["conflicts"] = []
+        questions["q01"]["conflicts"] = questions["q04"]["conflicts"] = []
 
     extra = benchmark.run(corpus_variant(tmp_path, expect_no_conflict))
     q04 = next(q for q in extra.runs["enabled"].questions if q.id == "q04")
     assert q04.conflicts_surfaced == q04.conflicts_unexpected == ["deployment-region"]
     assert q04.conflicts_missed == []
     on = extra.runs["enabled"].metrics
-    assert on.conflicts_unexpected == 1 and on.conflict_precision == 0.0
+    assert on.conflicts_unexpected == 2 and on.conflict_precision == 0.0  # q01 and q04
     assert on.conflict_detection == 1.0  # nothing expected, nothing missed
     assert [c.metric for c in extra.checks if not c.passed] == ["conflicts_unexpected"]
     assert not extra.passed

@@ -165,8 +165,11 @@ def test_fused_retrieval_is_deterministic_rrf_with_attribution(
     vias = {tuple(h.via) for h in first.results}
     assert ("keyword",) in vias and ("graph",) in vias
     assert any(len(v) > 1 for v in vias), vias  # a chronicle day found by two strategies
-    scores = [h.score for h in first.results]
-    assert scores == sorted(scores, reverse=True)
+    kinds = [h.kind for h in first.results]
+    assert kinds == sorted(kinds, key=lambda kind: kind != "note")  # notes lead
+    for kind in ("note", "chronicle"):
+        scores = [h.score for h in first.results if h.kind == kind]
+        assert scores == sorted(scores, reverse=True)
     single = studio.recall.retrieve(q("Atlas", "keyword"), record=False)
     assert single.fusion == "none"
 
@@ -267,6 +270,44 @@ def test_superseded_chronicle_turns_stay_out_of_current_recall(studio: Studio) -
     assert capture_id(studio, "t6") not in {
         c for h in marked.results for c in h.provenance.captures
     }
+
+
+def other_project_day(studio: Studio, at: datetime) -> list[str]:
+    """Same-day turns of an unrelated project that share common query words."""
+    return [
+        capture(
+            studio,
+            f"borealis-{n}",
+            f"Borealis standup {n}: the Borealis billing backup job failed; policy review moved.",
+            at + timedelta(minutes=n),
+        )
+        for n in range(6)
+    ]
+
+
+def test_relevant_notes_lead_over_unrelated_same_day_chronicle(studio: Studio) -> None:
+    capture(
+        studio, "atlas-1", "Decision: Atlas nightly backups go to the cold archive bucket.", NOW
+    )
+    assert studio.lifecycle.curate(
+        lambda prompt: json.dumps(
+            [item("concept", "Atlas backup policy", "Atlas backs up nightly to cold archive.")]
+        )
+    ).curated
+    unrelated = other_project_day(studio, NOW - timedelta(hours=6))  # still uncurated
+    ctx = studio.recall.context(ContextQuery(query="Atlas backup policy"))
+    assert [h.kind for h in ctx.results][0] == "note"
+    first = ctx.context.split("\n### ")[1]
+    assert first.startswith("Atlas backup policy") and "Borealis" not in first
+    assert "chronicle" in [h.kind for h in ctx.results]  # still found, ranked after the note
+    assert not set(unrelated) & set(ctx.results[0].provenance.captures)
+
+
+def test_chronicle_stays_the_fallback_when_no_note_matches(studio: Studio) -> None:
+    unrelated = other_project_day(studio, NOW - timedelta(hours=6))
+    found = studio.recall.retrieve(q("Borealis billing backup", "keyword", "temporal"))
+    assert [h.kind for h in found.results] == ["chronicle"]
+    assert set(found.results[0].provenance.captures) == set(unrelated)
 
 
 def capture_id(studio: Studio, turn_id: str) -> str:

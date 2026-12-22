@@ -162,7 +162,7 @@
         {"claim": "one append-only log per tenant", "from": "t02"}
       ],
       "stale": [],
-      "conflicts": []
+      "conflicts": ["deployment-region"]
     },
     {
       "id": "q02",

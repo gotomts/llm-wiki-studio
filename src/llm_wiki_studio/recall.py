@@ -14,6 +14,9 @@ what the derived vault cannot know:
 - A hard token budget. The context block is measured with the engine's own
   `estimate_tokens` as a whole, so it never exceeds the requested budget, and each
   entry carries a source marker that truncation never cuts.
+- Notes first. A current compiled note that matches outranks chronicle days, which
+  pool every turn of a day (any project's) and win fusion by matching on both keyword
+  and recency. Chronicle days follow, and remain the answer when no note matches.
 - Bookkeeping after the fact. Recall is recorded in the engine's memory-strength table
   only for results actually returned or assembled, never for dropped ones, and never
   in a record: memory strength is derived engine metadata.
@@ -151,6 +154,9 @@ class Recall:
         )
         authority = _Authority(self.lifecycle, query_tokens(query.query), query.include_history)
         hits = [hit for r in raw if (hit := authority.hit(r)) is not None]
+        # Compiled notes lead: a chronicle day pools every turn of that day, any project's,
+        # and outranks a note by matching on two strategies. It stays as the fallback.
+        hits.sort(key=lambda hit: hit.kind != "note")
         return Retrieval(
             **query.model_dump(),
             query_tokens=query_tokens(query.query),
