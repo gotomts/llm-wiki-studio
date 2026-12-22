@@ -268,10 +268,13 @@ more than one strategy finds something. No semantic or vector strategy exists in
   text, or reached only from such a note or a stale vault file, is left out, as is a chronicle
   turn whose every compiled revision has been superseded. `include_history` adds superseded
   revisions to each note, marked "Superseded, not current" in the context; it is off by default.
-- **Notes first.** Matching current compiled notes are ranked ahead of chronicle days, each kind
-  in fused order. A chronicle day pools every turn of that day, from any project, and would
-  otherwise outrank a note by matching both keyword and recency. Chronicle days still follow the
-  notes and remain the answer when no note matches.
+- **Evidence coverage.** Results are ordered by `coverage`, the share of query tokens their best
+  single piece of evidence holds, then in fused order. For a note that is its current text; for a
+  chronicle day it is its best single captured turn, because a day pools every turn of that day,
+  from any project, and must not be credited with words that only different turns hold together.
+  A note reached only through links has the coverage of the best matching note linking it. So a
+  note that matches the query beats a day of turns that each match part of it, a turn that matches
+  beats a note that matches less, and with equal evidence the fused order stands.
 - **Token budget.** The context block is measured as a whole with the engine's own
   `estimate_tokens` and never exceeds `token_budget`. Results go in ranked order; the first that
   does not fit whole is cut at its text, never at its `Source:` marker, and assembly stops. No
