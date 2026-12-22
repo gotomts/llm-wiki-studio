@@ -154,7 +154,12 @@ def test_capture_then_curate_files_compiled_notes_through_hermes(
     assert json.loads(capsys.readouterr().out)["reason"] == "trivial"
 
     assert run("curate") == 0  # type: ignore[operator]
-    assert json.loads(capsys.readouterr().out) == {"curated": 1, "failed": 0, "errors": []}
+    assert json.loads(capsys.readouterr().out) == {
+        "curated": 1,
+        "failed": 0,
+        "errors": [],
+        "busy": False,
+    }
     note = studio.lifecycle.note("sqlite")
     assert note is not None and note.current.capture_ids == [first["id"]]
     chat = [argv for argv in fake_hermes.calls() if argv[:1] == ["chat"]]

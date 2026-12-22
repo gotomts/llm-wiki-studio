@@ -123,6 +123,7 @@ class CurationRun(BaseModel):
     curated: int = 0
     failed: int = 0
     errors: list[str] = []
+    busy: bool = False  # another curation run held the lock; this one did nothing
 
 
 class NoteLink(BaseModel):
@@ -507,6 +508,11 @@ class Lifecycle:
         """Notes compiled from turns that belong to any of these topics."""
         ids = {c.id for c in self.store.all(Capture) if c.topic_id in topic_ids}
         return [n for n in self.notes() if any(ids & set(r.capture_ids) for r in n.revisions)]
+
+    def pending(self) -> int:
+        """Turns waiting for curation; held turns wait for the owner instead."""
+        held = self.held()
+        return sum(1 for c in self.store.all(Capture) if c.curated_at is None and c.id not in held)
 
     def held(self) -> set[str]:
         """Captured turns that contradicted a note: only an authorized correction files them.

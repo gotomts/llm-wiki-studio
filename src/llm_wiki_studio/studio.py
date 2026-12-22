@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import fcntl
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from llmwiki.core.harness import ContextMemoryHarness
@@ -15,6 +21,10 @@ from llm_wiki_studio.recall import Recall
 from llm_wiki_studio.stock import Stock
 from llm_wiki_studio.sync import Syncer
 from llm_wiki_studio.wiki import engine_config
+
+LOCK_FILE = "curation.lock"
+LOG_FILE = "curation.log"
+AUTO_COMMAND = [sys.executable, "-m", "llm_wiki_studio.cli", "curate", "--auto"]
 
 
 class Studio:
@@ -32,10 +42,60 @@ class Studio:
     def sync(self) -> SyncRun:
         return self.syncer.run_once()
 
-    def curate(self, limit: int = MAX_BATCH) -> CurationRun:
-        """Curate pending captured turns with the configured curator."""
+    @contextmanager
+    def curation_lock(self, *, wait: bool) -> Iterator[bool]:
+        """The one curation run allowed at a time across every process on this data
+        directory. Yields False when another run holds it and `wait` is false. The kernel
+        releases the lock when its holder exits, so a crashed run never blocks curation."""
+        with (self.settings.data_dir / LOCK_FILE).open("a") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+                held = True
+            except BlockingIOError:
+                held = False
+            yield held  # closing the file releases the lock
+
+    def curate(self, limit: int = MAX_BATCH, *, wait: bool = False) -> CurationRun:
+        """Curate up to `limit` pending turns with the configured curator, as the only
+        curation run; without `wait`, a run already in progress makes this one `busy`."""
         generate = self._hermes_generate if self.settings.curator == "hermes" else None
-        return self.lifecycle.curate(generate, limit)
+        with self.curation_lock(wait=wait) as held:
+            return self.lifecycle.curate(generate, limit) if held else CurationRun(busy=True)
+
+    def catch_up(self, limit: int, max_batches: int) -> Iterator[CurationRun]:
+        """Bounded runs one after another, each waiting its turn, until nothing is
+        pending, a run curates nothing (only failing or held turns remain) or
+        `max_batches` runs are done."""
+        for _ in range(max_batches):
+            run = self.curate(limit, wait=True)
+            yield run
+            if run.curated == 0 or self.lifecycle.pending() == 0:
+                return
+
+    def request_curation(self) -> bool:
+        """Start one bounded curation run (`auto_curate` turns) in its own process.
+
+        The run outlives its caller, an MCP request or server, and waits for a run in
+        progress. Curation errors are recorded on the turns; a run that cannot start or
+        crashes leaves them pending (and its output in `curation.log`). False when
+        automatic curation is off or the process cannot start: the capture stands.
+        """
+        if self.settings.auto_curate == 0:
+            return False
+        # ponytail: append-only log of crashed runs; rotate it if it ever grows.
+        try:
+            with (self.settings.data_dir / LOG_FILE).open("a") as log:
+                subprocess.Popen(  # noqa: S603 - a fixed argument array, never a shell
+                    AUTO_COMMAND,
+                    env={**os.environ, **self.settings.curation_env()},
+                    stdin=subprocess.DEVNULL,  # never the MCP server's stdio pipes
+                    stdout=subprocess.DEVNULL,
+                    stderr=log,
+                    start_new_session=True,
+                )
+        except OSError:
+            return False
+        return True
 
     def _hermes_generate(self, prompt: str) -> str:
         answer = self.hermes.curate(prompt)

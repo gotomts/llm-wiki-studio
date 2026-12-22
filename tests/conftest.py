@@ -69,6 +69,7 @@ def settings(tmp_path: Path, fake_hermes: FakeHermes) -> Settings:
         sync_chat_ids=(ATLAS_THREAD,),
         public_url="http://studio.example.ts.net:8765",
         allowed_hosts=("testserver", "127.0.0.1", "localhost", "*.ts.net"),
+        auto_curate=0,  # tests that capture opt in; see test_auto_curation.py
     )
 
 

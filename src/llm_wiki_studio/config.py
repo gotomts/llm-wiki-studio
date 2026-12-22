@@ -11,8 +11,11 @@ from typing import Literal
 
 from llm_wiki_studio.artifacts import DEFAULT_MAX_BYTES
 from llm_wiki_studio.hermes import resolve_hermes_home
+from llm_wiki_studio.lifecycle import MAX_BATCH
 
 PREFIX = "LLM_WIKI_STUDIO_"
+# Two turns per captured turn: the backlog shrinks by one with every new turn.
+DEFAULT_AUTO_CURATE = 2
 # Loopback plus Tailscale MagicDNS names; anything else is refused (DNS rebinding, CSRF).
 DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "*.ts.net")
 
@@ -39,7 +42,20 @@ class Settings:
     sync_limit: int = 50
     sync_interval: float = 300.0
     curator: Literal["hermes", "deterministic"] = "hermes"
+    # Turns one captured turn may curate, in its own bounded run; 0 turns it off.
+    auto_curate: int = DEFAULT_AUTO_CURATE
     max_artifact_bytes: int = DEFAULT_MAX_BYTES
+
+    def curation_env(self) -> dict[str, str]:
+        """The environment that recreates the curation settings in a child process."""
+        return {
+            f"{PREFIX}DATA_DIR": str(self.data_dir),
+            f"{PREFIX}CURATOR": self.curator,
+            f"{PREFIX}AUTO_CURATE": str(self.auto_curate),
+            f"{PREFIX}HERMES_BIN": shlex.join(self.hermes_command),
+            f"{PREFIX}HERMES_TIMEOUT": str(self.hermes_timeout),
+            **({"HERMES_HOME": str(self.hermes_home)} if self.hermes_home else {}),
+        }
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -50,6 +66,9 @@ class Settings:
         curator = get("CURATOR", "hermes")
         if curator not in ("hermes", "deterministic"):
             raise ValueError(f"{PREFIX}CURATOR must be 'hermes' or 'deterministic'")
+        auto_curate = int(get("AUTO_CURATE", str(DEFAULT_AUTO_CURATE)))
+        if not 0 <= auto_curate <= MAX_BATCH:
+            raise ValueError(f"{PREFIX}AUTO_CURATE must be between 0 and {MAX_BATCH}")
         return cls(
             data_dir=Path(get("DATA_DIR", "runtime")).expanduser().resolve(),
             hermes_command=tuple(shlex.split(get("HERMES_BIN", "hermes"))),
@@ -65,5 +84,6 @@ class Settings:
             sync_limit=int(get("SYNC_LIMIT", "50")),
             sync_interval=float(get("SYNC_INTERVAL", "300")),
             curator="hermes" if curator == "hermes" else "deterministic",
+            auto_curate=auto_curate,
             max_artifact_bytes=int(get("MAX_ARTIFACT_BYTES", str(DEFAULT_MAX_BYTES))),
         )

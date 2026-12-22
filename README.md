@@ -70,7 +70,8 @@ The CLI behind those targets:
 | `llm-wiki-studio artifact add --key K --file F --title T [...]` | Store a self-contained HTML file as a version and print its Studio URL as JSON |
 | `llm-wiki-studio artifact list` | List stored artifacts with their current version |
 | `llm-wiki-studio capture --session-id S --user U --assistant A [...]` | Capture one agent turn into the chronicle; prints `captured`, `duplicate` or `excluded` as JSON |
-| `llm-wiki-studio curate [--limit N]` | Compile pending captured turns into notes; prints counts and errors as JSON |
+| `llm-wiki-studio curate [--limit N]` | One bounded curation run (after any run in progress); prints counts and errors as JSON |
+| `llm-wiki-studio curate --catch-up [--limit N] [--max-batches M]` | Work off a backlog: bounded runs one after another (default at most 10), one JSON line each, until nothing is pending; exits 1 when a run curates nothing while turns remain |
 | `llm-wiki-studio rebuild-vault` | Delete the derived llmwiki vault and rebuild it from the records |
 | `llm-wiki-studio graph update` | Incremental graph update: re-read vault files changed since the last update |
 | `llm-wiki-studio graph rebuild` | Rebuild the vault from the records, then the link graph from the whole vault |
@@ -185,6 +186,26 @@ its own records stay authoritative.
   statement is placed by when it was stated, whatever order curation ran in: each revision is valid
   until the next one starts, so the newest statement is current and earlier ones stay as history
   with their own source turns. A turn is reconciled once, even if two callers curate it.
+- **Automatic curation.** Curation keeps pace with capture without anyone calling it. Each newly
+  captured turn from the memory protocol (`memory_capture`, after its record is committed) starts
+  one detached `curate --auto` process that curates at most `LLM_WIKI_STUDIO_AUTO_CURATE` turns
+  (default 2, so the backlog shrinks by one with every new turn; `0` turns it off). It runs apart
+  from the MCP request and server that started it, so neither Hermes's tool timeout nor a server
+  restart cuts it short. Excluded and duplicate turns start nothing, and held turns are never
+  curated. A failed run never touches the captured turn: its error is recorded on the turn, which
+  is retried after newer turns. A run that cannot start leaves the turn pending; a crash leaves
+  its output in `curation.log` in the data directory.
+- **One curation run at a time.** Every run (automatic, `curate`, `memory_curate`, `POST
+  /api/curate`) holds an exclusive lock on `curation.lock` in the data directory, so no turn is sent
+  to the curator twice. The kernel releases it when its process exits. Automatic runs and the CLI
+  wait their turn; `memory_curate` and `POST /api/curate` answer `"busy": true` at once instead.
+- **Catch-up.** `curate --catch-up` works off an existing backlog in bounded runs, still one prompt
+  per turn, releasing the lock between runs. It stops when nothing is pending, after
+  `--max-batches` runs, or when a run curates nothing (only failing turns remain).
+- **Curation health.** `memory_stats` and `llm-wiki-studio health` report, besides the totals,
+  `never_attempted` turns and `last_captured_at`, `last_attempted_at` and `last_curated_at`.
+  Pending turns that were never attempted while `last_attempted_at` lags `last_captured_at` mean
+  curation has stalled.
 - **Derived vault.** `chronicle/daily/<date>.md` and `<folder>/<key>.md` in the llmwiki vault are
   rendered from the records, like the topic, evidence and artifact notes. `rebuild-vault` deletes
   the vault and writes the same files again. A note's current links are written as
@@ -401,7 +422,8 @@ It also ships the agent memory protocol, so the wiki changes what Hermes answers
   `memory_capture`, `memory_curate`, `memory_stats` and `memory_correct`: strict input schemas,
   structured answers. It needs `LLM_WIKI_STUDIO_DATA_DIR` set explicitly.
 - **Protocol skill.** `llm-wiki-memory` tells Hermes to recall before answering substantive requests and
-  cite the sources, capture only meaningful turns afterwards, and curate in small batches now and then.
+  cite the sources and capture only meaningful turns afterwards; Studio curates captured turns by
+  itself, so Hermes calls `memory_curate` only when the owner asks.
   Built-in memory keeps only compact facts that apply across every task: project decisions,
   corrections, plans and sourced knowledge captured in Studio are not also written there, and
   recalled wiki content is never copied into it.

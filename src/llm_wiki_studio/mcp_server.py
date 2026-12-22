@@ -56,13 +56,15 @@ TOOLS: dict[str, tuple[str, type[BaseModel], str]] = {
         "the chronicle. Trivial, delegated, maintenance and Studio-generated text is not "
         "stored, and capturing the same turn again changes nothing. When the owner's message "
         "contradicts a recalled note, list it in `contradicts` with the recalled revision: "
-        "Studio opens a conflict and changes nothing until the owner authorizes memory_correct.",
+        "Studio opens a conflict and changes nothing until the owner authorizes memory_correct. "
+        "A newly captured turn starts one bounded curation run by itself.",
     ),
     "memory_curate": (
         "curate",
         CurateInput,
-        "Compile a bounded batch of pending captured turns into linked wiki notes with the "
-        "configured Studio curator. Run it periodically, not after every turn.",
+        "Compile a bounded batch of pending captured turns into linked wiki notes now. Studio "
+        "already curates after every captured turn: call this only when the owner asks. "
+        "Answers `busy` without waiting when a curation run is in progress.",
     ),
     "memory_stats": (
         "stats",

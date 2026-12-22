@@ -72,6 +72,7 @@ class CaptureInput(BaseModel):
 
 class CaptureOutput(CaptureResult):
     conflicts: list[ConflictView] = []
+    curation_requested: bool = False  # a bounded curation run started for the backlog
 
 
 class RecallOutput(RecallContext):
@@ -101,12 +102,17 @@ class CorrectInput(BaseModel):
 
 
 class CaptureStats(BaseModel):
+    """Capture growth against curation progress. Pending turns that were never
+    attempted while `last_attempted_at` lags `last_captured_at` mean curation stalled."""
+
     total: int
-    pending: int
+    pending: int  # waiting for curation: never attempted or failed (held turns excluded)
+    never_attempted: int
     failed: int
     held: int
     curated: int
     last_captured_at: datetime | None
+    last_attempted_at: datetime | None
     last_curated_at: datetime | None
 
 
@@ -155,7 +161,11 @@ def capture_stats(captures: list[Capture], held: set[str]) -> CaptureStats:
         held=sum(1 for c in captures if c.id in held and not c.curated_at),
         failed=sum(1 for c in captures if c.curation_error and not c.curated_at),
         pending=sum(1 for c in captures if not c.curated_at and c.id not in held),
+        never_attempted=sum(
+            1 for c in captures if not c.attempted_at and not c.curated_at and c.id not in held
+        ),
         last_captured_at=max((c.captured_at for c in captures), default=None),
+        last_attempted_at=max((c.attempted_at for c in captures if c.attempted_at), default=None),
         last_curated_at=max((c.curated_at for c in captures if c.curated_at), default=None),
     )
 
@@ -185,7 +195,12 @@ class MemoryService:
         return RecallOutput(**found.model_dump(), conflicts=open_)
 
     def capture(self, turn: CaptureInput) -> CaptureOutput:
-        """Store the turn and its contradictions atomically: never curatable in between."""
+        """Store the turn and its contradictions atomically: never curatable in between.
+
+        Once it is committed, a newly captured turn starts one bounded curation run of
+        the backlog, so curation keeps pace with capture without a `memory_curate`
+        call. Whatever happens to that run, the captured turn stays.
+        """
         with self.studio.stock.store.transaction():
             result = self.studio.lifecycle.capture(
                 TurnInput(**turn.model_dump(exclude={"contradicts"}))
@@ -193,17 +208,15 @@ class MemoryService:
             conflicts = []
             if result.id is not None and turn.contradicts:
                 conflicts = self.conflicts.claim(result.id, turn.contradicts)
-        return CaptureOutput(**result.model_dump(), conflicts=conflicts)
+        requested = result.status == "captured" and self.studio.request_curation()
+        return CaptureOutput(
+            **result.model_dump(), conflicts=conflicts, curation_requested=requested
+        )
 
     def curate(self, request: CurateInput) -> CurateOutput:
+        """One bounded run now, or `busy` at once when another run is in progress."""
         run = self.studio.curate(request.limit)
-        held = self.studio.lifecycle.held()
-        pending = sum(
-            1
-            for c in self.studio.stock.store.all(Capture)
-            if c.curated_at is None and c.id not in held
-        )
-        return CurateOutput(**run.model_dump(), pending=pending)
+        return CurateOutput(**run.model_dump(), pending=self.studio.lifecycle.pending())
 
     def correct(self, request: CorrectInput) -> Correction:
         return self.conflicts.apply(request.conflict_id, request.revision)

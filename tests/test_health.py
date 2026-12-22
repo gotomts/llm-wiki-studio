@@ -109,10 +109,16 @@ def test_cli_api_and_browser_show_health(
 
     client = TestClient(create_app(populated))
     assert client.get("/api/health").json()["authority"]["sha256"] == printed["authority"]["sha256"]
-    for locale, phrase in (("ja", "健全性"), ("en", "Health")):
+    progress = printed["authority"]["captures"]
+    assert {"never_attempted", "last_attempted_at"} <= set(progress)
+    for locale, phrase, curation in (
+        ("ja", "健全性", "未試行"),
+        ("en", "Health", "never attempted"),
+    ):
         client.cookies.set(LOCALE_COOKIE, locale)
         page = client.get("/health").text
         assert phrase in page and 'href="/benchmark"' in page
+        assert curation in page  # whether curation keeps pace with capture
         assert 'href="/health" aria-current="page">Health</a>' in page
 
     shutil.rmtree(vault(populated))
