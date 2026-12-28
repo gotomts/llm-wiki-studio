@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import logging
+import secrets
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -40,11 +43,22 @@ from llm_wiki_studio.models import (
     SyncRun,
     Topic,
 )
+from llm_wiki_studio.questions import (
+    CSRF_COOKIE,
+    DISCORD_LIMIT,
+    MAX_AREA,
+    MAX_FORM_BYTES,
+    MAX_QUESTION,
+    DeliveryError,
+    clean,
+    compose,
+)
 from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.topic_map import build_map, build_topic_map, source_anchor
 
 HERE = Path(__file__).parent
+log = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=HERE / "templates")
 # Shell text and dates follow the locale of the request being rendered (`locale` in the
 # template context), so templates never share a mutable current locale.
@@ -80,6 +94,7 @@ JSON_OVERHEAD = 256 * 1024
 FUNNEL_HEADER = "tailscale-funnel-request"
 FUNNEL_FALSE = {"0", "?0", "false", "no", "off"}
 MAX_RETURN_PATH = 2048
+MAX_FORM_FIELDS = 20
 
 
 class SourceIn(BaseModel):
@@ -366,6 +381,100 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
                 "cache-control": "private, max-age=31536000, immutable",
             },
         )
+
+    # -- Artifact review: the stored HTML framed in Studio chrome, plus owner questions --
+
+    def require_version(key: str, number: int) -> tuple[Artifact, ArtifactVersion]:
+        artifact = require_artifact(key)
+        version = artifacts.version(key, number)
+        if version is None:
+            raise HTTPException(404, "This artifact has no such version.")
+        return artifact, version
+
+    def review(
+        request: Request,
+        artifact: Artifact,
+        version: ArtifactVersion,
+        *,
+        status: int = 200,
+        form: dict[str, str] | None = None,
+        error: str | None = None,
+        sent: dict[str, str | None] | None = None,
+        fresh: bool = False,
+    ) -> HTMLResponse:
+        place = studio.question_destination(version)
+        token = (not fresh and request.cookies.get(CSRF_COOKIE)) or secrets.token_urlsafe(32)
+        response = render(
+            request,
+            "review.html",
+            artifact=artifact,
+            shown=version,
+            sandbox=FRAME_SANDBOX,
+            unavailable=None if place and studio.discord else "thread" if not place else "delivery",
+            csrf=token,
+            form=form or {"area": "", "question": ""},
+            error=error,
+            sent=sent,
+            limits={"area": MAX_AREA, "question": MAX_QUESTION},
+        )
+        response.status_code = status
+        # The form must post its Origin; same-origin keeps it off every other request.
+        response.headers["referrer-policy"] = "same-origin"
+        response.set_cookie(CSRF_COOKIE, token, httponly=True, samesite="lax", path="/artifacts")
+        return response
+
+    @app.get("/artifacts/{key}/versions/{number}/review", response_class=HTMLResponse)
+    def artifact_review(request: Request, key: str, number: int) -> HTMLResponse:
+        return review(request, *require_version(key, number))
+
+    @app.post("/artifacts/{key}/versions/{number}/questions", response_class=HTMLResponse)
+    async def artifact_question(request: Request, key: str, number: int) -> HTMLResponse:
+        artifact, version = require_version(key, number)
+        # The guard refuses foreign origins; a question also requires the page's own.
+        source = request.headers.get("origin") or request.headers.get("referer")
+        if not (source and _same_origin(source, request)):
+            raise HTTPException(403, "This question did not come from a Studio page.")
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_FORM_BYTES:
+                raise HTTPException(413, "This question is too large.")
+        try:
+            fields = parse_qs(body.decode("utf-8", "replace"), max_num_fields=MAX_FORM_FIELDS)
+        except ValueError as exc:
+            raise HTTPException(400, "This question has too many fields.") from exc
+        given = {name: (fields.get(name) or [""])[0] for name in ("csrf", "area", "question")}
+        cookie = request.cookies.get(CSRF_COOKIE) or ""
+        if not (cookie and secrets.compare_digest(cookie.encode(), given["csrf"].encode())):
+            # Same origin, stale token (another tab or an expired cookie): keep the text.
+            typed = {"area": given["area"], "question": given["question"]}
+            return review(
+                request, artifact, version, status=403, form=typed, error="expired", fresh=True
+            )
+        place = studio.question_destination(version)
+        if place is None or studio.discord is None:
+            return review(request, artifact, version, status=409)
+        area, question, problem = clean(given["area"], given["question"])
+        form = {"area": area, "question": question}
+        content = compose(
+            version.title, key, number, area, question, studio.review_url(key, number)
+        )
+        if problem is None and len(content) > DISCORD_LIMIT:
+            problem = "too-long"
+        if problem:
+            return review(request, artifact, version, status=422, form=form, error=problem)
+        if not studio.question_limit.allow():
+            return review(request, artifact, version, status=429, form=form, error="busy")
+        try:
+            message_id = await run_in_threadpool(studio.discord.post, place.chat_id, content)
+        except DeliveryError as exc:
+            log.warning(
+                "Artifact question for %s version %d was not delivered: %s", key, number, exc
+            )
+            error = "refused" if exc.permanent else "delivery"
+            return review(request, artifact, version, status=502, form=form, error=error)
+        sent = {"id": message_id, "url": place.jump_url(message_id)}
+        return review(request, artifact, version, sent=sent)
 
     @app.get("/notes", response_class=HTMLResponse)
     def note_library(request: Request) -> HTMLResponse:

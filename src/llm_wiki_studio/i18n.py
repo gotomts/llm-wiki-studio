@@ -185,6 +185,48 @@ JA: dict[str, str] = {
     "current": "現在",
     "View": "表示",
     "Full view": "全画面",
+    "Review and ask": "確認して質問する",
+    # artifact review and questions
+    "Review: {title}": "確認: {title}",
+    "Artifact key": "アーティファクトキー",
+    "Ask about this version": "このバージョンについて質問する",
+    "Question sent to the source Discord thread.": "元の Discord スレッドに質問を送りました。",
+    "Open the posted message in Discord": "Discord で送信したメッセージを開く",
+    "Questions are unavailable: this version has no single recorded Discord thread.": (
+        "質問できません。このバージョンの送信先 Discord スレッドが 1 つに定まりません。"
+    ),
+    "Questions are unavailable: Discord delivery is not configured.": (
+        "質問できません。Discord への送信が設定されていません。"
+    ),
+    "Name the area of the screen, in at most {n} characters.": (
+        "画面上の場所を {n} 文字以内で入力してください。"
+    ),
+    "Write the question as plain text, in at most {n} characters.": (
+        "質問をテキストで {n} 文字以内で入力してください。"
+    ),
+    "Too long for one Discord message. Shorten it and send it again.": (
+        "Discord の 1 メッセージに収まりません。短くしてもう一度送ってください。"
+    ),
+    "Too many questions just now. Wait a few minutes and send it again.": (
+        "短時間に質問が多すぎます。数分待ってからもう一度送ってください。"
+    ),
+    "The question could not be delivered to Discord. Send it again.": (
+        "Discord に質問を届けられませんでした。もう一度送ってください。"
+    ),
+    "Sent with artifact {key}, version {n}, to its source Discord thread.": (
+        "アーティファクト {key} のバージョン {n} を添えて、元の Discord スレッドに送ります。"
+    ),
+    "This form expired. Your text is kept: send it again.": (
+        "フォームの有効期限が切れました。入力内容は残っています。もう一度送ってください。"
+    ),
+    "The question could not be delivered: Studio's Discord bot is not allowed to post in this thread. Ask the operator to check its access.": (  # noqa: E501
+        "質問を届けられませんでした。Studio の Discord bot にこのスレッドへの投稿権限がありません。"
+        "運用者に権限の確認を依頼してください。"
+    ),
+    "Area of the screen": "画面上の場所",
+    "For example: the legend at the top left.": "例: 左上の凡例",
+    "Question": "質問",
+    "Send question": "質問を送る",
     # search
     "Search: {query}": "検索: {query}",
     "Type a topic, a Wiki note, a phrase you remember from the conversation, "
@@ -541,6 +583,14 @@ JA: dict[str, str] = {
     "No compiled note with this address.": "このアドレスのノートはありません。",
     "No captured turn with this address.": "このアドレスの発言はありません。",
     "This recall request is not valid.": "この想起リクエストは正しくありません。",
+    "This question did not come from a Studio page.": (
+        "Studio のページから送られた質問ではありません。"
+    ),
+    "This question is too large.": "この質問は大きすぎます。",
+    "This question has too many fields.": "この質問には項目が多すぎます。",
+    "This form has expired. Reload the page and try again.": (
+        "このフォームは有効期限切れです。ページを再読み込みしてやり直してください。"
+    ),
 }
 
 

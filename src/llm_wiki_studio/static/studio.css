@@ -277,6 +277,30 @@ details > summary.message-text { cursor: pointer; }
 .recall-facts dd, .recall-facts a { overflow-wrap: anywhere; min-width: 0; }
 .recall-context { max-width: 52rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; font-size: 0.9rem; }
 
+/* Artifact review: identity, frame, and the owner's question form */
+.artifact-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
+.artifact-actions .button { min-height: 2.75rem; display: inline-flex; align-items: center; }
+.review-identity { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.75rem; margin: 0; }
+.review-identity dt { color: var(--muted); }
+.review-identity dd { margin: 0; min-width: 0; }
+.question { max-width: 46rem; }
+.question-form { display: grid; gap: 0.9rem; }
+.question-form p { margin: 0; display: grid; gap: 0.3rem; }
+.question-form label { font-weight: 600; }
+.question-form .hint { color: var(--muted); font-size: 0.9rem; }
+.question-form input,
+.question-form textarea,
+.question-form button {
+  min-height: 2.75rem; max-width: 100%; min-width: 0; font: inherit;
+}
+.question-form input, .question-form textarea {
+  width: 100%; color: var(--ink); background: var(--sheet);
+  border: 1px solid #aebac1; border-radius: 6px; padding: 0.55rem 0.7rem;
+}
+.question-form textarea { resize: vertical; }
+.question-form [aria-invalid="true"] { border-color: #a3242a; }
+.question-form button { justify-self: start; }
+.notice.problem { background: #fdeceb; border-left-color: #a3242a; }
 @media (max-width: 52rem) {
   .topic-layout, .artifact-facts { grid-template-columns: 1fr; }
   /* Narrow screens: the artifacts come first, then what is known, then the source. */
