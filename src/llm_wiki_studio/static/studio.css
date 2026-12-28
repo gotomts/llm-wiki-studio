@@ -288,16 +288,14 @@ details > summary.message-text { cursor: pointer; }
 .question-form p { margin: 0; display: grid; gap: 0.3rem; }
 .question-form label { font-weight: 600; }
 .question-form .hint { color: var(--muted); font-size: 0.9rem; }
-.question-form input,
 .question-form textarea,
 .question-form button {
   min-height: 2.75rem; max-width: 100%; min-width: 0; font: inherit;
 }
-.question-form input, .question-form textarea {
+.question-form textarea {
   width: 100%; color: var(--ink); background: var(--sheet);
-  border: 1px solid #aebac1; border-radius: 6px; padding: 0.55rem 0.7rem;
+  border: 1px solid #aebac1; border-radius: 6px; padding: 0.55rem 0.7rem; resize: vertical;
 }
-.question-form textarea { resize: vertical; }
 .question-form [aria-invalid="true"] { border-color: #a3242a; }
 .question-form button { justify-self: start; }
 .notice.problem { background: #fdeceb; border-left-color: #a3242a; }

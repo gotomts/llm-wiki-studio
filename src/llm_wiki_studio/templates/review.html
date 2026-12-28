@@ -23,14 +23,13 @@
   <div class="answered" role="status">
     <p class="quiet">{{ _("Hermes answered about {key}, version {n}.", key=artifact.id, n=shown.version) }}</p>
     <dl class="asked">
-      <dt>{{ _("Area of the screen") }}</dt><dd>{{ answered.area }}</dd>
       <dt>{{ _("Question") }}</dt><dd class="answer">{{ answered.question }}</dd>
       <dt>{{ _("Answer") }}</dt><dd class="answer">{{ answered.answer }}</dd>
     </dl>
   </div>
   {% endif %}
   {% if error %}
-  <p class="notice problem" role="alert" id="ask-error">{% if error == "area" %}{{ _("Name the area of the screen, in at most {n} characters.", n=limits.area) }}{% elif error == "question" %}{{ _("Write the question as plain text, in at most {n} characters.", n=limits.question) }}{% elif error == "expired" %}{{ _("This form expired. Your text is kept: send it again.") }}{% elif error == "snapshot" %}{{ _("What the Artifact shows was too long to send. Reload the page and send it again.") }}{% elif error == "busy" %}{{ _("Too many questions just now. Wait a few minutes and send it again.") }}{% else %}{{ _("Hermes could not answer. Your question is kept: send it again.") }}{% endif %}</p>
+  <p class="notice problem" role="alert" id="ask-error">{% if error == "question" %}{{ _("Write the question as plain text, in at most {n} characters.", n=limits.question) }}{% elif error == "expired" %}{{ _("This form expired. Your text is kept: send it again.") }}{% elif error == "snapshot" %}{{ _("What the Artifact shows was too long to send. Reload the page and send it again.") }}{% elif error == "busy" %}{{ _("Too many questions just now. Wait a few minutes and send it again.") }}{% else %}{{ _("Hermes could not answer. Your question is kept: send it again.") }}{% endif %}</p>
   {% endif %}
   <p class="notice problem" id="ask-snapshot-problem" role="alert" hidden data-message="{{ _('Could not read what the Artifact shows. Your question is kept: wait for the Artifact to finish loading and send it again.') }}"></p>
   <form class="question-form" method="post" action="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/questions#ask-h" data-review-nonce="{{ nonce }}" data-snapshot-max="{{ snapshot.message }}" data-context-max="{{ snapshot.context }}" data-snapshot-wait="3000">
@@ -38,13 +37,9 @@
     <input type="hidden" name="rendered" value="">
     <p class="quiet">{{ _("Sent with artifact {key}, version {n}. Hermes answers on this page.", key=artifact.id, n=shown.version) }}</p>
     <p>
-      <label for="ask-area">{{ _("Area of the screen") }}</label>
-      <span class="hint" id="ask-area-hint">{{ _("For example: the legend at the top left.") }}</span>
-      <input id="ask-area" name="area" type="text" required maxlength="{{ limits.area }}" value="{{ form.area }}" aria-describedby="ask-area-hint{% if error == 'area' %} ask-error{% endif %}"{% if error == "area" %} aria-invalid="true"{% endif %}>
-    </p>
-    <p>
       <label for="ask-question">{{ _("Question") }}</label>
-      <textarea id="ask-question" name="question" required maxlength="{{ limits.question }}" rows="5"{% if error == "question" %} aria-describedby="ask-error" aria-invalid="true"{% endif %}>{{ form.question }}</textarea>
+      <span class="hint" id="ask-question-hint">{{ _("Ask about the Artifact shown above. Hermes sees only this Artifact, not the rest of Studio. To point at one part, name it in your question.") }}</span>
+      <textarea id="ask-question" name="question" required maxlength="{{ limits.question }}" rows="5" aria-describedby="ask-question-hint{% if error == 'question' %} ask-error{% endif %}"{% if error == "question" %} aria-invalid="true"{% endif %}>{{ form.question }}</textarea>
     </p>
     <button type="submit">{{ _("Send question") }}</button>
   </form>
