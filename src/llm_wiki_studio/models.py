@@ -32,6 +32,8 @@ class SourceRef(BaseModel):
     session_id: str | None = None
     message_uid: str | None = None
     platform: str | None = None
+    speaker: str | None = None  # who said it, only when explicitly given; never inferred
+    speaker_id: str | None = None  # their user id on the platform
     chat_id: str | None = None
     platform_message_id: str | None = None
     url: str | None = None
@@ -225,6 +227,36 @@ class Conflict(Stored):
     created_at: datetime
     resolved_at: datetime | None = None
     applied_revision_id: str | None = None
+
+
+IdeaStatus = Literal["inbox", "considering", "adopted", "parked", "rejected"]
+
+
+class IdeaTransition(BaseModel):
+    """The Idea entered `status` at this time; the first entry is its creation."""
+
+    status: IdeaStatus
+    reason: str = ""  # only what was given; never inferred
+    at: datetime
+
+
+class Idea(Stored):
+    """An uncommitted proposal, never projected into the wiki or read by recall and
+    curation. No status, `adopted` included, authorizes any work."""
+
+    kind: ClassVar[str] = "idea"
+
+    title: str
+    body: str = ""
+    scope: str = ""  # free text; blank is unclassified
+    status: IdeaStatus = "inbox"
+    sources: list[SourceRef] = []
+    topic_ids: list[str] = []
+    artifact_ids: list[str] = []
+    adopted_issue: str | None = None  # stored only when explicitly given
+    history: list[IdeaTransition]
+    created_at: datetime
+    updated_at: datetime
 
 
 class SyncCursor(Stored):

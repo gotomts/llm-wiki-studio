@@ -20,10 +20,11 @@
       <a href="/graph"{% if section == "graph" %} aria-current="page"{% endif %}>Graph</a>
       <a href="/recall"{% if section == "recall" %} aria-current="page"{% endif %}>Recall</a>
       <a href="/health"{% if section == "health" %} aria-current="page"{% endif %}>Health</a>
+      <a href="/ideas"{% if section == "ideas" %} aria-current="page"{% endif %}>Ideas</a>
     </nav>
     {% if section != "home" %}
     <form class="quick-search" action="/search" method="get" role="search">
-      <label class="visually-hidden" for="quick-q">{{ _("Search topics, Wiki notes and artifacts") }}</label>
+      <label class="visually-hidden" for="quick-q">{{ _("Search topics, Wiki notes, artifacts and Ideas") }}</label>
       <input id="quick-q" type="search" name="q" value="{{ query }}" placeholder="{{ _('Search the stock') }}">
       <button type="submit">{{ _("Search") }}</button>
     </form>

@@ -23,7 +23,9 @@ JA: dict[str, str] = {
     # shell
     "Skip to content": "本文へスキップ",
     "Language": "言語",
-    "Search topics, Wiki notes and artifacts": "トピック・Wiki ノート・アーティファクトを検索",
+    "Search topics, Wiki notes, artifacts and Ideas": (
+        "トピック・Wiki ノート・アーティファクト・アイデアを検索"
+    ),
     "Search the stock": "ストックを検索",
     "Search": "検索",
     "Synchronized with Hermes {when}.": "Hermes と同期済み（{when}）。",
@@ -54,8 +56,8 @@ JA: dict[str, str] = {
     # home
     "Your stock": "ストック",
     "What are you looking for?": "何を探していますか？",
-    "A topic, a Wiki note, a phrase from the conversation, an artifact title": (
-        "トピック、Wiki ノート、会話中のフレーズ、アーティファクト名"
+    "A topic, a Wiki note, a phrase from the conversation, an artifact title, an Idea": (
+        "トピック、Wiki ノート、会話中のフレーズ、アーティファクト名、アイデア"
     ),
     "What the stock holds": "ストックの中身",
     "{n} conversation topic": "会話トピック {n} 件",
@@ -226,19 +228,114 @@ JA: dict[str, str] = {
     ),
     "Question": "質問",
     "Send question": "質問を送る",
+    # ideas
+    "Idea": "アイデア",
+    "Ideas": "アイデア",
+    "{n} Idea": "アイデア {n} 件",
+    "{n} Ideas": "アイデア {n} 件",
+    "Uncommitted proposals for any project or theme. Nothing here is decided work.": (
+        "プロジェクトやテーマを問わない、まだ決まっていない提案。作業が決まったものではありません。"
+    ),
+    "Proposals worth keeping, for any project or theme. They are not committed work: "
+    "saving or adopting one starts nothing.": (
+        "プロジェクトやテーマを問わず、残しておきたい提案です。決定済みの作業ではなく、"
+        "保存や採用をしても何も始まりません。"
+    ),
+    "Save an Idea": "アイデアを保存する",
+    "Save Idea": "アイデアを保存",
+    "Saved Ideas": "保存済みのアイデア",
+    "No Ideas yet. An Idea is an uncommitted proposal, not committed work: save one above and "
+    "decide about it later.": (
+        "まだアイデアはありません。アイデアはまだ決まっていない提案で、決定済みの作業では"
+        "ありません。上のフォームで保存し、どうするかは後で決められます。"
+    ),
+    "No Ideas match.": "条件に一致するアイデアはありません。",
+    "Show all Ideas": "すべてのアイデアを表示",
+    "Words in the title, details or scope": "タイトル・詳細・対象に含まれる語",
+    "Title": "タイトル",
+    "Details (optional)": "詳細（任意）",
+    "Project, product or theme (optional)": "対象のプロジェクト・製品・テーマ（任意）",
+    "Scope": "対象",
+    "Unclassified": "未分類",
+    "Status": "ステータス",
+    "Any status": "すべてのステータス",
+    "Filter": "絞り込む",
+    "Inbox": "受信箱",
+    "Considering": "検討中",
+    "Adopted": "採用",
+    "Parked": "保留",
+    "Rejected": "見送り",
+    "An Idea is not committed work. Its status records your decision only: Studio creates no "
+    "Issue and starts no implementation.": (
+        "アイデアは決定済みの作業ではありません。ステータスは判断の記録だけで、"
+        "Studio が Issue を作ったり実装を始めたりすることはありません。"
+    ),
+    "Change the status": "ステータスを変更する",
+    "Reason (optional)": "理由（任意）",
+    "Issue of an adopted Idea (optional)": "採用したアイデアの Issue（任意）",
+    "The URL or reference of an Issue that already exists. Studio only stores it.": (
+        "すでにある Issue の URL または番号です。Studio は記録するだけです。"
+    ),
+    "Save status": "ステータスを保存",
+    "Edit the Idea": "アイデアを編集する",
+    "Save changes": "変更を保存",
+    "Related topics and artifacts": "関連するトピックとアーティファクト",
+    "Tick what this Idea relates to. Saving replaces the current choice; ticking nothing "
+    "removes every relation.": (
+        "このアイデアに関連するものを選んでください。保存すると今の関連付けと置き換わり、"
+        "何も選ばずに保存するとすべて外れます。"
+    ),
+    "None stored yet.": "まだ保存されていません。",
+    "Save related records": "関連付けを保存",
+    "These chosen records do not exist and were left out. Check the choice and save again:": (
+        "選んだ次の項目は存在しないため外しました。選択を確認して、もう一度保存してください:"
+    ),
+    "Choose at most {n} topics and {n} artifacts.": (
+        "トピックとアーティファクトは、それぞれ {n} 件以内で選んでください。"
+    ),
+    "Author": "発言者",
+    "Author ID": "発言者 ID",
+    "Status history": "ステータスの履歴",
+    "Issue": "Issue",
+    "Related artifacts": "関連アーティファクト",
+    "Platform": "プラットフォーム",
+    "Said": "発言日時",
+    "Session": "セッション",
+    "Session message": "セッション内のメッセージ",
+    "Thread or channel": "スレッドまたはチャンネル",
+    "Message": "メッセージ",
+    "Link": "リンク",
+    "No source message is recorded.": "元のメッセージは記録されていません。",
+    "Write a title of 1 to {n} characters.": (
+        "タイトルを 1 文字以上 {n} 文字以内で入力してください。"
+    ),
+    "Keep the details to plain text of at most {n} characters.": (
+        "詳細はテキストで {n} 文字以内にしてください。"
+    ),
+    "Keep the scope to at most {n} characters.": "対象は {n} 文字以内にしてください。",
+    "Choose a different status to record a reason.": (
+        "理由を記録するには、現在とは別のステータスを選んでください。"
+    ),
+    "Keep the reason to plain text of at most {n} characters.": (
+        "理由はテキストで {n} 文字以内にしてください。"
+    ),
+    "Keep the Issue reference to at most {n} characters.": (
+        "Issue の参照は {n} 文字以内にしてください。"
+    ),
     # search
     "Search: {query}": "検索: {query}",
     "Type a topic, a Wiki note, a phrase you remember from the conversation, "
-    "or an artifact title.": (
-        "トピック、Wiki ノート、会話で覚えているフレーズ、またはアーティファクト名を"
+    "an artifact title, or an Idea.": (
+        "トピック、Wiki ノート、会話で覚えているフレーズ、アーティファクト名、またはアイデアを"
         "入力してください。"
     ),
     'No matches for "{query}"': "「{query}」に一致するものはありません",
-    "Try a word from a thread name, a decision, a Wiki note or an artifact title.": (
-        "スレッド名、決定事項、Wiki ノート、アーティファクト名に含まれる語で試してください。"
+    "Try a word from a thread name, a decision, a Wiki note, an artifact title or an Idea.": (
+        "スレッド名、決定事項、Wiki ノート、アーティファクト名、アイデアに含まれる語で"
+        "試してください。"
     ),
-    "Results by type: conversation topics, Wiki notes and visual artifacts": (
-        "種類別の結果: 会話トピック、Wiki ノート、ビジュアルアーティファクト"
+    "Results by type: conversation topics, Wiki notes, visual artifacts and Ideas": (
+        "種類別の結果: 会話トピック、Wiki ノート、ビジュアルアーティファクト、アイデア"
     ),
     "Conversation topic": "会話トピック",
     "Wiki note": "Wiki ノート",
@@ -585,6 +682,13 @@ JA: dict[str, str] = {
     "This question did not come from a Studio page.": (
         "Studio のページから送られた質問ではありません。"
     ),
+    "No Idea with this address.": "このアドレスのアイデアはありません。",
+    "No such Idea status.": "そのステータスはありません。",
+    "This Idea did not come from a Studio page.": (
+        "Studio のページから送られたアイデアではありません。"
+    ),
+    "This Idea is too large.": "このアイデアは大きすぎます。",
+    "This Idea has too many fields.": "このアイデアには項目が多すぎます。",
     "This question is too large.": "この質問は大きすぎます。",
     "This review frame address is not valid.": "この確認用フレームのアドレスは正しくありません。",
     "This question has too many fields.": "この質問には項目が多すぎます。",

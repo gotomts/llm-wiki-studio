@@ -14,11 +14,13 @@ from pydantic import BaseModel
 from llm_wiki_studio.artifacts import DEFAULT_MAX_BYTES, ArtifactRepository
 from llm_wiki_studio.curation import Curation
 from llm_wiki_studio.hermes_export import ExportedSession, discord_jump_url
+from llm_wiki_studio.ideas import Ideas
 from llm_wiki_studio.lifecycle import FOLDERS, mentions
 from llm_wiki_studio.models import (
     Artifact,
     CompiledNote,
     Evidence,
+    Idea,
     KnowledgeItem,
     NoteType,
     SourceRef,
@@ -74,11 +76,12 @@ class NoteResult(BaseModel):
 
 
 class SearchHit(BaseModel):
-    kind: Literal["topic", "note", "artifact"]
+    kind: Literal["topic", "note", "artifact", "idea"]
     via: Literal["stock", "conversation"] = "stock"
     topic: Topic | None = None
     note: NoteResult | None = None
     artifact: Artifact | None = None
+    idea: Idea | None = None
 
 
 class RecentItem(BaseModel):
@@ -86,6 +89,7 @@ class RecentItem(BaseModel):
     topic: Topic | None = None
     note: CompiledNote | None = None
     artifact: Artifact | None = None
+    idea: Idea | None = None
 
 
 def topic_id_for(session: ExportedSession) -> str:
@@ -115,6 +119,7 @@ class Stock:
         self.artifacts = ArtifactRepository(
             self.store, self.wiki, data_dir / "artifacts", max_bytes=max_artifact_bytes
         )
+        self.ideas = Ideas(self.store)  # no wiki: Ideas are never projected
 
     # -- writes ----------------------------------------------------------------
 
@@ -323,7 +328,10 @@ class Stock:
         """Topics, current compiled Wiki notes and artifacts matching the query, in engine
         order. A conversation match surfaces its topic. A compiled note counts only in its
         current folder and only when its current revision matches: text kept in its history
-        is not a current result. Captured chronicle turns are never results."""
+        is not a current result. Captured chronicle turns are never results.
+
+        Matching Ideas follow, newest first and up to `limit` of their own, read from their
+        records: they are not in the wiki index and never displace a result from it."""
         tokens = query_tokens(query)
         hits: dict[str, SearchHit] = {}  # keeps first-ranked order
         for found in self.wiki.search(query, top_k=limit * 3):
@@ -354,12 +362,14 @@ class Stock:
                 hits[key] = hit
             elif hit.via == "stock":  # the curated topic itself matched, not only a message
                 hits[key].via = "stock"
-        return list(hits.values())[:limit]
+        ideas = [SearchHit(kind="idea", idea=i) for i in self.ideas.find(query)[:limit]]
+        return [*list(hits.values())[:limit], *ideas]
 
     def recent(self, limit: int = 8) -> list[RecentItem]:
         items = [
             *(RecentItem(at=t.updated_at, topic=t) for t in self.topics()),
             *(RecentItem(at=n.updated_at, note=n) for n in self.store.all(CompiledNote)),
             *(RecentItem(at=a.updated_at, artifact=a) for a in self.artifacts.all()),
+            *(RecentItem(at=i.updated_at, idea=i) for i in self.ideas.all()),
         ]
         return sorted(items, key=lambda i: i.at, reverse=True)[:limit]

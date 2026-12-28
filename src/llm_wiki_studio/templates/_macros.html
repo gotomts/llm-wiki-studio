@@ -11,7 +11,7 @@
 {%- endmacro %}
 
 {% macro result_type(kind) -%}
-<span class="result-type result-{{ kind }}">{{ {"topic": _("Conversation topic"), "note": _("Wiki note"), "artifact": _("Visual artifact")}[kind] }}</span>
+<span class="result-type result-{{ kind }}">{{ {"topic": _("Conversation topic"), "note": _("Wiki note"), "artifact": _("Visual artifact"), "idea": _("Idea")}[kind] }}</span>
 {%- endmacro %}
 
 {% macro topic_entry(view, via=None, typed=False) -%}

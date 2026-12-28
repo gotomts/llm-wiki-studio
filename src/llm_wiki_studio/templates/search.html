@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import note_type, result_type, topic_entry with context %}
+{% from "_idea_macros.html" import labels with context %}
 {% set section = "search" %}
 {% block title %}{{ _("Search: {query}", query=query) if query else _("Search") }}{% endblock %}
 {% block main %}
 {% if not query.strip() %}
 <h1>{{ _("Search") }}</h1>
-<p class="lede">{{ _("Type a topic, a Wiki note, a phrase you remember from the conversation, or an artifact title.") }}</p>
+<p class="lede">{{ _("Type a topic, a Wiki note, a phrase you remember from the conversation, an artifact title, or an Idea.") }}</p>
 {% elif not results %}
 <h1>{{ _('No matches for "{query}"', query=query) }}</h1>
-<p class="lede">{{ _("Try a word from a thread name, a decision, a Wiki note or an artifact title.") }}</p>
+<p class="lede">{{ _("Try a word from a thread name, a decision, a Wiki note, an artifact title or an Idea.") }}</p>
 {% else %}
 <h1>{{ _('Results for "{query}"', query=query) }}</h1>
-<ul class="topic-list results" aria-label="{{ _('Results by type: conversation topics, Wiki notes and visual artifacts') }}">
+<ul class="topic-list results" aria-label="{{ _('Results by type: conversation topics, Wiki notes, visual artifacts and Ideas') }}">
   {% for r in results %}
   {% if r.hit.kind == "topic" %}
   {{ topic_entry({"topic": r.hit.topic, "artifacts": r.artifacts}, via=r.hit.via, typed=True) }}
@@ -20,6 +21,12 @@
     <h3>{{ result_type("note") }} <a href="/notes/{{ n.id }}">{{ n.name }}</a></h3>
     <p class="abstract">{{ n.content }}</p>
     <p class="entry-meta">{{ note_type(n.type) }} · {{ _("Updated {day}.", day=n.updated_at|day) }}</p>
+  </li>
+  {% elif r.hit.kind == "idea" %}{% set i = r.hit.idea %}
+  <li class="topic-entry idea-entry">
+    <h3>{{ result_type("idea") }} <a class="tap" href="/ideas/{{ i.id }}">{{ i.title }}</a></h3>
+    {% if i.body %}<p class="idea-excerpt">{{ i.body|truncate(160) }}</p>{% endif %}
+    <p class="entry-meta">{{ labels(i) }} {{ _("Updated {day}.", day=i.updated_at|day) }}</p>
   </li>
   {% else %}{% set a = r.hit.artifact %}
   <li class="topic-entry artifact-entry">

@@ -1,8 +1,9 @@
 """The Studio memory protocol as an MCP stdio server (`llm-wiki-studio mcp`).
 
-Each tool is one `MemoryService` method. Its input schema is the method's input model
-with unknown fields refused, and its answer is the method's output model as structured
-content. Names are already what Hermes keeps when it registers MCP tools as
+Each tool is one method of `MemoryService` (memory_*) or `Ideas` (idea_*). Its input
+schema is the method's input model with unknown fields refused, and its answer is the
+method's output model as structured content. Names are already what Hermes keeps
+when it registers MCP tools as
 `mcp__<server>__<tool>` (letters, digits and "_" only, 64 characters at most).
 """
 
@@ -16,6 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict
 
+from llm_wiki_studio.ideas import IdeaCreate, IdeaQuery, IdeaRead, IdeaUpdate
 from llm_wiki_studio.memory import (
     CaptureInput,
     CorrectInput,
@@ -32,8 +34,8 @@ class StatsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# tool name -> (MemoryService method, input model, description)
-TOOLS: dict[str, tuple[str, type[BaseModel], str]] = {
+# tool name -> (service method, input model, description)
+MEMORY_TOOLS: dict[str, tuple[str, type[BaseModel], str]] = {
     "memory_search": (
         "search",
         SearchInput,
@@ -80,11 +82,38 @@ TOOLS: dict[str, tuple[str, type[BaseModel], str]] = {
         "fails if the note changed since. The old revision stays as history.",
     ),
 }
+IDEA_TOOLS: dict[str, tuple[str, type[BaseModel], str]] = {
+    "idea_create": (
+        "create",
+        IdeaCreate,
+        "Save one uncommitted proposal in the Ideas stock, only when the owner explicitly asks "
+        "to save it as an Idea; never infer one from conversation. Pass only provenance you "
+        "exactly know. It is not a memory_capture, starts no curation and authorizes no work.",
+    ),
+    "idea_list": (
+        "list",
+        IdeaQuery,
+        "List or search Ideas, newest updated first, by words, status and scope. Ideas are "
+        "uncommitted proposals, never confirmed knowledge.",
+    ),
+    "idea_read": (
+        "read",
+        IdeaRead,
+        "Read one Idea with its sources, related records and status history.",
+    ),
+    "idea_update": (
+        "update",
+        IdeaUpdate,
+        "Change exactly the given fields of one Idea, only as the owner explicitly asked. "
+        "`adopted` records a decision: it authorizes no implementation and creates no Issue.",
+    ),
+}
+TOOLS = {**MEMORY_TOOLS, **IDEA_TOOLS}
 
 
-def _tool(memory: MemoryService, method: str, model: type[BaseModel]) -> Callable[..., Any]:
+def _tool(service: object, method: str, model: type[BaseModel]) -> Callable[..., Any]:
     """A function whose keyword parameters are the model's fields, for MCPServer."""
-    bound = getattr(memory, method)
+    bound = getattr(service, method)
 
     def call(**arguments: Any) -> Any:
         try:
@@ -111,8 +140,12 @@ def _tool(memory: MemoryService, method: str, model: type[BaseModel]) -> Callabl
 def create_server(memory: MemoryService) -> MCPServer:
     server = MCPServer(SERVER_NAME)
     for name, (method, model, description) in TOOLS.items():
+        service = memory.studio.stock.ideas if name in IDEA_TOOLS else memory
         server.add_tool(
-            _tool(memory, method, model), name=name, description=description, structured_output=True
+            _tool(service, method, model),
+            name=name,
+            description=description,
+            structured_output=True,
         )
         # MCPServer drops unknown arguments silently; the protocol refuses them instead.
         tool = server._tool_manager.get_tool(name)

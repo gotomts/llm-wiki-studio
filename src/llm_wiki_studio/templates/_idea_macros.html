@@ -1,0 +1,49 @@
+{# Import "with context". Status names, and the fields and messages both Idea pages share. #}
+{% macro status_name(s) -%}
+{{ {"inbox": _("Inbox"), "considering": _("Considering"), "adopted": _("Adopted"), "parked": _("Parked"), "rejected": _("Rejected")}[s] }}
+{%- endmacro %}
+
+{% macro labels(idea) -%}
+<span class="idea-status idea-{{ idea.status }}">{{ status_name(idea.status) }}</span> <span class="idea-scope">{{ idea.scope or _("Unclassified") }}</span>
+{%- endmacro %}
+
+{% macro problem_list(problems, limits, missing=()) -%}
+<div class="notice problem" role="alert" id="idea-problems">
+  {% if "expired" in problems %}<p>{{ _("This form expired. Your text is kept: send it again.") }}</p>{% endif %}
+  {% if "title" in problems %}<p>{{ _("Write a title of 1 to {n} characters.", n=limits.title) }}</p>{% endif %}
+  {% if "body" in problems %}<p>{{ _("Keep the details to plain text of at most {n} characters.", n=limits.body) }}</p>{% endif %}
+  {% if "scope" in problems %}<p>{{ _("Keep the scope to at most {n} characters.", n=limits.scope) }}</p>{% endif %}
+  {% if "status" in problems %}<p>{{ _("Choose a different status to record a reason.") }}</p>{% endif %}
+  {% if "reason" in problems %}<p>{{ _("Keep the reason to plain text of at most {n} characters.", n=limits.reason) }}</p>{% endif %}
+  {% if "issue" in problems %}<p>{{ _("Keep the Issue reference to at most {n} characters.", n=limits.issue) }}</p>{% endif %}
+  {% if missing and ("topic_ids" in problems or "artifact_ids" in problems) %}<p>{{ _("These chosen records do not exist and were left out. Check the choice and save again:") }} {% for i in missing %}<code>{{ i }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% elif "topic_ids" in problems or "artifact_ids" in problems %}<p>{{ _("Choose at most {n} topics and {n} artifacts.", n=limits.links) }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro invalid(name, problems) %}{% if name in problems %} aria-invalid="true" aria-describedby="idea-problems"{% endif %}{% endmacro %}
+
+{# The newline after <textarea> is dropped by the browser, so a leading one in the text stays. #}
+{% macro content_fields(values, problems, limits) -%}
+<p><label for="idea-title">{{ _("Title") }}</label>
+  <input id="idea-title" type="text" name="title" required maxlength="{{ limits.title }}" value="{{ values.title }}"{{ invalid("title", problems) }}></p>
+<p><label for="idea-scope">{{ _("Project, product or theme (optional)") }}</label>
+  <input id="idea-scope" type="text" name="scope" maxlength="{{ limits.scope }}" value="{{ values.scope }}"{{ invalid("scope", problems) }}></p>
+<p><label for="idea-body">{{ _("Details (optional)") }}</label>
+  <textarea id="idea-body" name="body" rows="4" maxlength="{{ limits.body }}"{{ invalid("body", problems) }}>
+{{ values.body }}</textarea></p>
+{%- endmacro %}
+
+{# Existing records of one kind as checkboxes, the chosen ones first. #}
+{% macro choice_list(name, legend, records, chosen, invalid) -%}
+<fieldset class="choices"{% if invalid %} aria-describedby="idea-problems"{% endif %}>
+  <legend>{{ legend }}</legend>
+  {% if records %}
+  <div class="choice-list">
+    {% for ticked in (True, False) %}{% for r in records if (r.id in chosen) == ticked %}
+    <label class="choice"><input type="checkbox" name="{{ name }}" value="{{ r.id }}"{% if ticked %} checked{% endif %}> <span>{{ r.title }} <code>{{ r.id }}</code></span></label>
+    {% endfor %}{% endfor %}
+  </div>
+  {% else %}<p class="quiet">{{ _("None stored yet.") }}</p>{% endif %}
+</fieldset>
+{%- endmacro %}

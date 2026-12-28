@@ -1,5 +1,5 @@
-"""Command line entry point: init, sync, serve, artifact, capture, curate, rebuild-vault, graph,
-retrieve, recall, health, recover, backup, restore, benchmark, the agent memory MCP server
+"""Command line entry point: init, sync, serve, artifact, idea, capture, curate, rebuild-vault,
+graph, retrieve, recall, health, recover, backup, restore, benchmark, the agent memory MCP server
 and its Hermes enablement."""
 
 from __future__ import annotations
@@ -12,16 +12,25 @@ import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from llm_wiki_studio import backup
 from llm_wiki_studio.artifacts import ArtifactError, ArtifactInput
 from llm_wiki_studio.config import PREFIX, Settings
 from llm_wiki_studio.hermes import HermesClient, HermesError
 from llm_wiki_studio.hermes_integration import HermesIntegration, IntegrationError
+from llm_wiki_studio.ideas import (
+    IdeaCreate,
+    IdeaError,
+    IdeaQuery,
+    IdeaRead,
+    IdeaSource,
+    IdeaUpdate,
+)
 from llm_wiki_studio.lifecycle import MAX_BATCH, CurationLimitError, TurnInput
-from llm_wiki_studio.models import SourceRef, SyncRun
+from llm_wiki_studio.models import IdeaStatus, SourceRef, SyncRun
 from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
 from llm_wiki_studio.studio import Studio
 from llm_wiki_studio.sync import SyncError
@@ -86,6 +95,31 @@ def _add_artifact(studio: Studio, args: argparse.Namespace) -> None:
     )
 
 
+def _idea(studio: Studio, args: argparse.Namespace) -> None:
+    """One Ideas operation; prints the resulting record (or the list) as JSON."""
+    ideas = studio.stock.ideas
+    result: BaseModel
+    if args.action == "list":
+        given = {"query": args.query, "status": args.status, "scope": args.scope}
+        result = ideas.list(IdeaQuery(**given, limit=args.limit))
+    elif args.action == "show":
+        result = ideas.read(IdeaRead(id=args.id))
+    else:
+        fields: dict[str, Any] = {"title": args.title, "body": args.body, "scope": args.scope}
+        for name, ids in (("topic_ids", args.topic), ("artifact_ids", args.artifact)):
+            fields[name] = None if ids is None else [i for i in ids if i]  # --topic '' clears
+        source = {name: getattr(args, name) for name in IdeaSource.model_fields}
+        sources = [source] if any(v is not None for v in source.values()) else []
+        fields = {name: value for name, value in fields.items() if value is not None}
+        if args.action == "add":
+            result = ideas.create(IdeaCreate.model_validate({**fields, "sources": sources}))
+        else:
+            fields |= {"id": args.id, "status": args.status, "reason": args.reason}
+            fields |= {"adopted_issue": args.issue, "add_sources": sources}
+            result = ideas.update(IdeaUpdate.model_validate(fields))
+    print(result.model_dump_json())
+
+
 def _capture(studio: Studio, args: argparse.Namespace) -> None:
     turn = TurnInput(
         source=args.source,
@@ -122,6 +156,40 @@ def _curate(studio: Studio, args: argparse.Namespace) -> int:
     return 1 if stuck else 0
 
 
+def _idea_parser(idea: argparse.ArgumentParser) -> None:
+    actions = idea.add_subparsers(dest="action", required=True)
+    add = actions.add_parser("add", help="save one Idea; prints it as JSON")
+    update = actions.add_parser("update", help="change only the given fields of one Idea")
+    update.add_argument("id")
+    for command in (add, update):
+        command.add_argument("--title", required=command is add)
+        command.add_argument("--body")
+        command.add_argument("--scope", help="project, product or theme; blank: unclassified")
+        command.add_argument("--topic", action="append", help="related topic id (repeatable)")
+        command.add_argument("--artifact", action="append", help="related artifact (repeatable)")
+        source = command.add_argument_group("source", "where the Idea was said, as far as known")
+        source.add_argument("--session-id")
+        source.add_argument("--message-uid")
+        source.add_argument("--platform", help="for example discord")
+        source.add_argument("--speaker", help="name of who said it; stored only when given")
+        source.add_argument("--speaker-id", help="their user id on the platform")
+        source.add_argument("--chat-id", help="Discord thread or channel id")
+        source.add_argument("--message-id", dest="platform_message_id", help="Discord message id")
+        source.add_argument("--source-url", dest="url", help="https:// link to the message")
+        source.add_argument("--source-at", dest="timestamp", help="ISO 8601 with a UTC offset")
+    statuses = get_args(IdeaStatus)
+    update.add_argument("--status", choices=statuses, help="records a decision; starts no work")
+    update.add_argument("--reason", default="", help="why the status changes")
+    update.add_argument("--issue", help="an existing Issue URL or reference; blank removes it")
+    update.epilog = "--topic and --artifact replace the related ids; pass '' to remove them all."
+    found = actions.add_parser("list", help="list or search Ideas, newest updated first")
+    found.add_argument("--query", default="", help="words in the title, body or scope")
+    found.add_argument("--status", choices=statuses)
+    found.add_argument("--scope", default="", help="text the scope contains")
+    found.add_argument("--limit", type=int, default=20)
+    actions.add_parser("show", help="print one Idea").add_argument("id")
+
+
 def _parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="llm-wiki-studio", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -155,6 +223,8 @@ def _parser(settings: Settings) -> argparse.ArgumentParser:
     add.add_argument("--source-url", help="Discord jump URL of the request")
     add.add_argument("--source-type", choices=["hermes", "import", "manual"], default="manual")
     actions.add_parser("list", help="list stored artifacts")
+
+    _idea_parser(sub.add_parser("idea", help="save, find, read or change uncommitted Ideas"))
 
     capture = sub.add_parser("capture", help="capture one agent turn into the chronicle")
     capture.add_argument("--source", default="hermes", help="system the turn came from")
@@ -353,6 +423,8 @@ def main(argv: list[str] | None = None) -> int:
             _report(studio.sync())
         elif args.command == "artifact" and args.action == "add":
             _add_artifact(studio, args)
+        elif args.command == "idea":
+            _idea(studio, args)
         elif args.command == "capture":
             _capture(studio, args)
         elif args.command == "curate":
@@ -399,6 +471,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         SyncError,
         ArtifactError,
+        IdeaError,
         backup.BackupError,
         CurationLimitError,
         HermesError,

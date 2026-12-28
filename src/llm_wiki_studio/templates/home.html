@@ -6,8 +6,8 @@
 <section class="finder">
   <h1>{{ _("What are you looking for?") }}</h1>
   <form action="/search" method="get" role="search" class="finder-form">
-    <label class="visually-hidden" for="q">{{ _("Search topics, Wiki notes and artifacts") }}</label>
-    <input id="q" type="search" name="q" placeholder="{{ _('A topic, a Wiki note, a phrase from the conversation, an artifact title') }}" autofocus>
+    <label class="visually-hidden" for="q">{{ _("Search topics, Wiki notes, artifacts and Ideas") }}</label>
+    <input id="q" type="search" name="q" placeholder="{{ _('A topic, a Wiki note, a phrase from the conversation, an artifact title, an Idea') }}" autofocus>
     <button type="submit">{{ _("Search") }}</button>
   </form>
 </section>
@@ -27,6 +27,10 @@
       <a class="stock-kind" href="/artifacts"><strong>{{ _n("{n} visual artifact", "{n} visual artifacts", artifacts|length) }}</strong></a>
       <p>{{ _("Diagrams and pages made in conversations, with every version kept.") }}</p>
     </li>
+    <li>
+      <a class="stock-kind" href="/ideas"><strong>{{ _n("{n} Idea", "{n} Ideas", ideas|length) }}</strong></a>
+      <p>{{ _("Uncommitted proposals for any project or theme. Nothing here is decided work.") }}</p>
+    </li>
   </ul>
 </section>
 
@@ -43,6 +47,7 @@
     <li>
       <time datetime="{{ item.at.isoformat() }}">{{ item.at|day }}</time>
       <span>{% if item.artifact %}<a href="/artifacts/{{ item.artifact.id }}">{{ item.artifact.title }}</a> <span class="kind">{{ _("artifact, version {n}", n=item.artifact.current_version) }}</span>
+      {% elif item.idea %}<a href="/ideas/{{ item.idea.id }}">{{ item.idea.title }}</a> <span class="kind">{{ _("Idea") }}</span>
       {% elif item.note %}<a href="/notes/{{ item.note.id }}">{{ item.note.current.name }}</a> <span class="kind">{{ _("Wiki note") }}</span>
       {% else %}<a href="/topics/{{ item.topic.id }}">{{ item.topic.title }}</a> <span class="kind">{{ _("conversation topic") }}</span>{% endif %}</span>
     </li>

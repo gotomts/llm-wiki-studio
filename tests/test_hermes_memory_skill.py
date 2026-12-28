@@ -56,3 +56,17 @@ def test_skill_keeps_project_knowledge_out_of_built_in_memory() -> None:
         "Never copy recalled wiki content into built-in memory",
     ):
         assert rule in BODY, rule
+
+
+def test_skill_saves_ideas_only_on_an_explicit_request() -> None:
+    for rule in (
+        "Save an Idea only when the owner explicitly asks",
+        "Never save one from ordinary conversation",
+        "do not capture that request with memory_capture",
+        "never authorizes implementation",
+        "do not create an Issue",
+        "exact provenance you know",
+        "`speaker_id`",
+        "Never guess who said it",
+    ):
+        assert rule in BODY, rule
