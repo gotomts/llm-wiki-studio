@@ -32,6 +32,7 @@ from llm_wiki_studio.artifacts import (
 )
 from llm_wiki_studio.graph import NoteNeighborhood
 from llm_wiki_studio.graph_map import draw_neighborhood, draw_wiki
+from llm_wiki_studio.hermes import HermesError
 from llm_wiki_studio.lifecycle import FOLDERS, MAX_BATCH, TurnInput
 from llm_wiki_studio.models import (
     Artifact,
@@ -45,13 +46,13 @@ from llm_wiki_studio.models import (
 )
 from llm_wiki_studio.questions import (
     CSRF_COOKIE,
-    DISCORD_LIMIT,
     MAX_AREA,
     MAX_FORM_BYTES,
     MAX_QUESTION,
-    DeliveryError,
     clean,
     compose,
+    project,
+    question_key,
 )
 from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
 from llm_wiki_studio.studio import Studio
@@ -399,10 +400,9 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         status: int = 200,
         form: dict[str, str] | None = None,
         error: str | None = None,
-        sent: dict[str, str | None] | None = None,
+        answered: dict[str, str] | None = None,
         fresh: bool = False,
     ) -> HTMLResponse:
-        place = studio.question_destination(version)
         token = (not fresh and request.cookies.get(CSRF_COOKIE)) or secrets.token_urlsafe(32)
         response = render(
             request,
@@ -410,11 +410,10 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             artifact=artifact,
             shown=version,
             sandbox=FRAME_SANDBOX,
-            unavailable=None if place and studio.discord else "thread" if not place else "delivery",
             csrf=token,
             form=form or {"area": "", "question": ""},
             error=error,
-            sent=sent,
+            answered=answered,
             limits={"area": MAX_AREA, "question": MAX_QUESTION},
         )
         response.status_code = status
@@ -451,30 +450,42 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             return review(
                 request, artifact, version, status=403, form=typed, error="expired", fresh=True
             )
-        place = studio.question_destination(version)
-        if place is None or studio.discord is None:
-            return review(request, artifact, version, status=409)
         area, question, problem = clean(given["area"], given["question"])
         form = {"area": area, "question": question}
-        content = compose(
-            version.title, key, number, area, question, studio.review_url(key, number)
-        )
-        if problem is None and len(content) > DISCORD_LIMIT:
-            problem = "too-long"
         if problem:
             return review(request, artifact, version, status=422, form=form, error=problem)
-        if not studio.question_limit.allow():
-            return review(request, artifact, version, status=429, form=form, error="busy")
-        try:
-            message_id = await run_in_threadpool(studio.discord.post, place.chat_id, content)
-        except DeliveryError as exc:
-            log.warning(
-                "Artifact question for %s version %d was not delivered: %s", key, number, exc
+        locale = i18n.resolve_locale(request.cookies.get(i18n.LOCALE_COOKIE))
+
+        def answer_it() -> str:
+            # Reading and hashing the stored HTML, projecting it and Hermes all stay off the
+            # event loop. Missing or modified HTML fails closed like the raw content route.
+            try:
+                html = artifacts.content(key, number)
+            except ArtifactIntegrityError as exc:
+                raise HTTPException(500, "The stored HTML failed its integrity check.") from exc
+            if html is None:
+                raise HTTPException(404, "No stored HTML for this version.")
+            projection = project(html)
+            return studio.ask(
+                compose(version.title, key, number, area, question, projection, locale)
             )
-            error = "refused" if exc.permanent else "delivery"
-            return review(request, artifact, version, status=502, form=form, error=error)
-        sent = {"id": message_id, "url": place.jump_url(message_id)}
-        return review(request, artifact, version, sent=sent)
+
+        with studio.questions_in_flight.hold(question_key(key, number, area, question)) as free:
+            # A double-click or a second tab asking the same thing waits for the first answer.
+            if not free or not studio.question_limit.allow():
+                return review(request, artifact, version, status=429, form=form, error="busy")
+            try:
+                answer = await run_in_threadpool(answer_it)
+            except HermesError as exc:
+                # Only the category: Hermes output can echo the prompt and the owner's words.
+                log.warning(
+                    "Hermes did not answer a question on %s version %d (%s)",
+                    key,
+                    number,
+                    type(exc).__name__,
+                )
+                return review(request, artifact, version, status=502, form=form, error="answer")
+        return review(request, artifact, version, answered={**form, "answer": answer})
 
     @app.get("/notes", response_class=HTMLResponse)
     def note_library(request: Request) -> HTMLResponse:

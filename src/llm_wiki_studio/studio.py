@@ -15,10 +15,10 @@ from llmwiki.core.harness import ContextMemoryHarness
 
 from llm_wiki_studio.config import Settings
 from llm_wiki_studio.graph import NoteGraph
-from llm_wiki_studio.hermes import HermesClient
+from llm_wiki_studio.hermes import HermesClient, HermesError
 from llm_wiki_studio.lifecycle import MAX_BATCH, CurationRun, Lifecycle
-from llm_wiki_studio.models import ArtifactVersion, StudioSession, SyncRun, utcnow
-from llm_wiki_studio.questions import Destination, DiscordClient, RateLimit, destination
+from llm_wiki_studio.models import StudioSession, SyncRun, utcnow
+from llm_wiki_studio.questions import InFlight, RateLimit
 from llm_wiki_studio.recall import Recall
 from llm_wiki_studio.stock import Stock
 from llm_wiki_studio.sync import Syncer
@@ -28,7 +28,7 @@ LOCK_FILE = "curation.lock"
 REQUEST_FILE = "curation.request"
 LOG_FILE = "curation.log"
 AUTO_RUNS = 2  # an automatic owner's run plus one continuation for requests meanwhile
-QUESTIONS_PER_WINDOW, QUESTION_WINDOW = 10, 600.0  # Discord posts per 10 minutes
+QUESTIONS_PER_WINDOW, QUESTION_WINDOW = 10, 600.0  # Hermes questions per 10 minutes
 AUTO_COMMAND = [sys.executable, "-m", "llm_wiki_studio.cli", "curate", "--auto"]
 
 
@@ -43,9 +43,8 @@ class Studio:
         self.lifecycle = Lifecycle(self.stock.store, self.stock.wiki)
         self.graph = NoteGraph(self.stock.wiki, self.lifecycle, self.rebuild_vault)
         self.recall = Recall(self.stock.wiki, self.lifecycle)
-        token = settings.discord_bot_token
-        self.discord = DiscordClient(token, api_base=settings.discord_api_base) if token else None
         self.question_limit = RateLimit(QUESTIONS_PER_WINDOW, QUESTION_WINDOW)
+        self.questions_in_flight = InFlight()
 
     def sync(self) -> SyncRun:
         return self.syncer.run_once()
@@ -156,6 +155,13 @@ class Studio:
             self.stock.store.put(StudioSession(id=answer.session_id, created_at=utcnow()))
         return answer.text
 
+    def ask(self, prompt: str) -> str:
+        """Hermes's answer to one review question; never synchronized or curated."""
+        answer = self._hermes_generate(prompt).strip()
+        if not answer:
+            raise HermesError("hermes returned an empty answer")
+        return answer
+
     def rebuild_vault(self) -> None:
         """Delete the derived llmwiki vault and rebuild it from the authoritative records."""
         self.stock.wiki.reset()
@@ -180,13 +186,3 @@ class Studio:
 
     def artifact_url(self, key: str) -> str:
         return f"{self.settings.public_url}/artifacts/{key}"
-
-    def review_url(self, key: str, number: int) -> str:
-        return f"{self.artifact_url(key)}/versions/{number}/review"
-
-    def question_destination(self, version: ArtifactVersion) -> Destination | None:
-        """Where questions about `version` go: its recorded thread, if Studio reads it."""
-        allowed = {*self.settings.sync_chat_ids, *(t.chat_id for t in self.stock.topics())}
-        return destination(
-            version, allowed={c for c in allowed if c}, guild_id=self.settings.discord_guild_id
-        )

@@ -113,8 +113,6 @@ return the health report and a fresh benchmark result.
 | `LLM_WIKI_STUDIO_HERMES_BIN` | `hermes` | Hermes CLI command |
 | `LLM_WIKI_STUDIO_HERMES_TIMEOUT` | `180` | Seconds before a Hermes call is killed |
 | `LLM_WIKI_STUDIO_DISCORD_GUILD_ID` | unset | Guild id for jump links when an export does not include one |
-| `LLM_WIKI_STUDIO_DISCORD_BOT_TOKEN` | unset | Server-only bot token that posts Artifact review questions to the version's recorded Discord thread; unset turns questions off |
-| `LLM_WIKI_STUDIO_DISCORD_API_BASE` | `https://discord.com/api/v10` | Discord REST base for question delivery |
 | `HERMES_HOME` | `~/.hermes` | Active Hermes home, passed through to every Hermes call |
 
 ### Private Tailnet access

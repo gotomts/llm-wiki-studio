@@ -18,18 +18,22 @@
 
 <section class="question" aria-labelledby="ask-h">
   <h2 id="ask-h" tabindex="-1">{{ _("Ask about this version") }}</h2>
-  {% if sent %}
-  <p class="notice" role="status">{{ _("Question sent to the source Discord thread.") }}{% if sent.url %} <a href="{{ sent.url }}" rel="noreferrer">{{ _("Open the posted message in Discord") }}</a>{% endif %}</p>
+  {% if answered %}
+  <div class="answered" role="status">
+    <p class="quiet">{{ _("Hermes answered about {key}, version {n}.", key=artifact.id, n=shown.version) }}</p>
+    <dl class="asked">
+      <dt>{{ _("Area of the screen") }}</dt><dd>{{ answered.area }}</dd>
+      <dt>{{ _("Question") }}</dt><dd class="answer">{{ answered.question }}</dd>
+      <dt>{{ _("Answer") }}</dt><dd class="answer">{{ answered.answer }}</dd>
+    </dl>
+  </div>
   {% endif %}
-  {% if unavailable %}
-  <p class="notice" role="status">{% if unavailable == "thread" %}{{ _("Questions are unavailable: this version has no single recorded Discord thread.") }}{% else %}{{ _("Questions are unavailable: Discord delivery is not configured.") }}{% endif %}</p>
-  {% else %}
   {% if error %}
-  <p class="notice problem" role="alert" id="ask-error">{% if error == "area" %}{{ _("Name the area of the screen, in at most {n} characters.", n=limits.area) }}{% elif error == "question" %}{{ _("Write the question as plain text, in at most {n} characters.", n=limits.question) }}{% elif error == "too-long" %}{{ _("Too long for one Discord message. Shorten it and send it again.") }}{% elif error == "expired" %}{{ _("This form expired. Your text is kept: send it again.") }}{% elif error == "refused" %}{{ _("The question could not be delivered: Studio's Discord bot is not allowed to post in this thread. Ask the operator to check its access.") }}{% elif error == "busy" %}{{ _("Too many questions just now. Wait a few minutes and send it again.") }}{% else %}{{ _("The question could not be delivered to Discord. Send it again.") }}{% endif %}</p>
+  <p class="notice problem" role="alert" id="ask-error">{% if error == "area" %}{{ _("Name the area of the screen, in at most {n} characters.", n=limits.area) }}{% elif error == "question" %}{{ _("Write the question as plain text, in at most {n} characters.", n=limits.question) }}{% elif error == "expired" %}{{ _("This form expired. Your text is kept: send it again.") }}{% elif error == "busy" %}{{ _("Too many questions just now. Wait a few minutes and send it again.") }}{% else %}{{ _("Hermes could not answer. Your question is kept: send it again.") }}{% endif %}</p>
   {% endif %}
   <form class="question-form" method="post" action="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/questions#ask-h">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p class="quiet">{{ _("Sent with artifact {key}, version {n}, to its source Discord thread.", key=artifact.id, n=shown.version) }}</p>
+    <p class="quiet">{{ _("Sent with artifact {key}, version {n}. Hermes answers on this page.", key=artifact.id, n=shown.version) }}</p>
     <p>
       <label for="ask-area">{{ _("Area of the screen") }}</label>
       <span class="hint" id="ask-area-hint">{{ _("For example: the legend at the top left.") }}</span>
@@ -37,10 +41,9 @@
     </p>
     <p>
       <label for="ask-question">{{ _("Question") }}</label>
-      <textarea id="ask-question" name="question" required maxlength="{{ limits.question }}" rows="5"{% if error in ("question", "too-long") %} aria-describedby="ask-error" aria-invalid="true"{% endif %}>{{ form.question }}</textarea>
+      <textarea id="ask-question" name="question" required maxlength="{{ limits.question }}" rows="5"{% if error == "question" %} aria-describedby="ask-error" aria-invalid="true"{% endif %}>{{ form.question }}</textarea>
     </p>
     <button type="submit">{{ _("Send question") }}</button>
   </form>
-  {% endif %}
 </section>
 {% endblock %}

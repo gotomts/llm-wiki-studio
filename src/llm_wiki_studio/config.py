@@ -5,14 +5,13 @@ from __future__ import annotations
 import os
 import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from llm_wiki_studio.artifacts import DEFAULT_MAX_BYTES
 from llm_wiki_studio.hermes import resolve_hermes_home
 from llm_wiki_studio.lifecycle import MAX_BATCH
-from llm_wiki_studio.questions import DEFAULT_API
 
 PREFIX = "LLM_WIKI_STUDIO_"
 # Two turns per captured turn: the backlog shrinks by one with every new turn.
@@ -32,9 +31,6 @@ class Settings:
     hermes_home: Path | None = None
     hermes_timeout: float = 180.0
     discord_guild_id: str | None = None
-    # Server-only: posts owner questions to an Artifact's source thread. Never rendered.
-    discord_bot_token: str | None = field(default=None, repr=False)
-    discord_api_base: str = DEFAULT_API
     host: str = "127.0.0.1"
     port: int = 8765
     public_url: str = "http://127.0.0.1:8765"
@@ -79,8 +75,6 @@ class Settings:
             hermes_home=resolve_hermes_home(env),
             hermes_timeout=float(get("HERMES_TIMEOUT", "180")),
             discord_guild_id=env.get(PREFIX + "DISCORD_GUILD_ID") or None,
-            discord_bot_token=env.get(PREFIX + "DISCORD_BOT_TOKEN") or None,
-            discord_api_base=get("DISCORD_API_BASE", DEFAULT_API),
             host=host,
             port=port,
             public_url=get("PUBLIC_URL", f"http://{host}:{port}").rstrip("/"),

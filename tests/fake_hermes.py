@@ -143,6 +143,9 @@ elif args[:1] == ["chat"]:
     if path := os.environ.get("FAKE_HERMES_PROMPT"):
         Path(path).write_text(prompt)
     session_id = state.get("curation_session_id", "local-curation-1")
+    if mode == "echo-crash":  # a failure whose error text repeats the prompt
+        print(f"fatal: could not answer: {prompt}", file=sys.stderr)
+        sys.exit(3)
     if mode == "curation-error":
         result = {"type": "result", "session_id": session_id, "exit_code": 2, "text": "",
                   "error": "synthetic provider failure"}  # fmt: skip
@@ -151,7 +154,8 @@ elif args[:1] == ["chat"]:
         result = {"type": "result", "session_id": session_id, "exit_code": 0, "text": reply,
                   "error": None}  # fmt: skip
     print(json.dumps({"type": "system", "subtype": "init", "session_id": ""}))
-    print(json.dumps(result))
+    if mode != "no-result":  # a malformed stream: no result event at all
+        print(json.dumps(result))
     print(f"\nsession_id: {session_id}")
 elif args[:1] in (["mcp"], ["config"]):
     profile(args)
