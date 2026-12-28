@@ -76,7 +76,9 @@
 </ul>
 {%- endmacro %}
 
-{# The stored HTML, byte for byte, in an opaque-origin sandbox. #}
-{% macro artifact_frame(artifact, shown, sandbox) -%}
-<iframe class="artifact-frame" src="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/content" sandbox="{{ sandbox }}" referrerpolicy="no-referrer" title="{{ _('{title}, version {n}', title=shown.title, n=shown.version) }}"></iframe>
+{# The stored HTML, byte for byte, in an opaque-origin sandbox; with a review nonce, the
+   review frame: the same bytes followed by the bridge that reports what they show. #}
+{% macro artifact_frame(artifact, shown, sandbox, nonce=None) -%}
+{% set base = "/artifacts/" ~ artifact.id ~ "/versions/" ~ shown.version %}
+<iframe class="artifact-frame" src="{% if nonce %}{{ base }}/review-frame?nonce={{ nonce }}" data-review-frame{% else %}{{ base }}/content"{% endif %} sandbox="{{ sandbox }}" referrerpolicy="no-referrer" title="{{ _('{title}, version {n}', title=shown.title, n=shown.version) }}"></iframe>
 {%- endmacro %}

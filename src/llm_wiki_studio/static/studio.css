@@ -301,6 +301,7 @@ details > summary.message-text { cursor: pointer; }
 .question-form [aria-invalid="true"] { border-color: #a3242a; }
 .question-form button { justify-self: start; }
 .notice.problem { background: #fdeceb; border-left-color: #a3242a; }
+.notice[hidden] { display: none; }
 .answered { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; margin-bottom: 1rem; }
 .answered .quiet { margin-top: 0; }
 .asked { display: grid; gap: 0.3rem; margin: 0; }

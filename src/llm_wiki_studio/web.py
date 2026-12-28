@@ -49,10 +49,14 @@ from llm_wiki_studio.questions import (
     MAX_AREA,
     MAX_FORM_BYTES,
     MAX_QUESTION,
+    MAX_SNAPSHOT,
+    SNAPSHOT_MESSAGE_MAX,
+    bridge,
     clean,
     compose,
     project,
     question_key,
+    screen_text,
 )
 from llm_wiki_studio.recall import STRATEGIES, ContextQuery, RecallQuery
 from llm_wiki_studio.studio import Studio
@@ -91,6 +95,9 @@ ARTIFACT_CSP = (
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
 )
 FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox"
+# Only the review page runs a script: Studio's own /static/review.js, which asks the
+# review frame for what it shows. Every other page keeps script-src 'none'.
+REVIEW_CSP = STUDIO_CSP.replace("script-src 'none'", "script-src 'self'")
 JSON_OVERHEAD = 256 * 1024
 FUNNEL_HEADER = "tailscale-funnel-request"
 FUNNEL_FALSE = {"0", "?0", "false", "no", "off"}
@@ -366,16 +373,20 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             sandbox=FRAME_SANDBOX,
         )
 
-    @app.get("/artifacts/{key}/versions/{number}/content")
-    def artifact_content(key: str, number: int) -> Response:
+    def stored_html(key: str, number: int) -> bytes:
+        """The verified stored bytes of one version; missing or modified ones fail closed."""
         try:
             html = artifacts.content(key, number)
         except ArtifactIntegrityError as exc:
             raise HTTPException(500, "The stored HTML failed its integrity check.") from exc
         if html is None:
             raise HTTPException(404, "No stored HTML for this version.")
+        return html
+
+    @app.get("/artifacts/{key}/versions/{number}/content")
+    def artifact_content(key: str, number: int) -> Response:
         return Response(
-            html,
+            stored_html(key, number),
             media_type="text/html; charset=utf-8",
             headers={
                 "content-security-policy": ARTIFACT_CSP,
@@ -384,6 +395,19 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         )
 
     # -- Artifact review: the stored HTML framed in Studio chrome, plus owner questions --
+
+    @app.get("/artifacts/{key}/versions/{number}/review-frame")
+    def artifact_review_frame(key: str, number: int, nonce: str = "") -> Response:
+        """The stored bytes unchanged, then the bridge, in the same opaque sandbox."""
+        try:
+            script = bridge(nonce)
+        except ValueError as exc:
+            raise HTTPException(400, "This review frame address is not valid.") from exc
+        return Response(
+            stored_html(key, number) + script.encode(),
+            media_type="text/html; charset=utf-8",
+            headers={"content-security-policy": ARTIFACT_CSP, "cache-control": "no-store"},
+        )
 
     def require_version(key: str, number: int) -> tuple[Artifact, ArtifactVersion]:
         artifact = require_artifact(key)
@@ -410,6 +434,8 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             artifact=artifact,
             shown=version,
             sandbox=FRAME_SANDBOX,
+            nonce=secrets.token_hex(16),  # binds the review script to this page's frame
+            snapshot={"message": SNAPSHOT_MESSAGE_MAX, "context": MAX_SNAPSHOT},
             csrf=token,
             form=form or {"area": "", "question": ""},
             error=error,
@@ -419,6 +445,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         response.status_code = status
         # The form must post its Origin; same-origin keeps it off every other request.
         response.headers["referrer-policy"] = "same-origin"
+        response.headers["content-security-policy"] = REVIEW_CSP
         response.set_cookie(CSRF_COOKIE, token, httponly=True, samesite="lax", path="/artifacts")
         return response
 
@@ -442,7 +469,8 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             fields = parse_qs(body.decode("utf-8", "replace"), max_num_fields=MAX_FORM_FIELDS)
         except ValueError as exc:
             raise HTTPException(400, "This question has too many fields.") from exc
-        given = {name: (fields.get(name) or [""])[0] for name in ("csrf", "area", "question")}
+        names = ("csrf", "area", "question", "rendered")
+        given = {name: (fields.get(name) or [""])[0] for name in names}
         cookie = request.cookies.get(CSRF_COOKIE) or ""
         if not (cookie and secrets.compare_digest(cookie.encode(), given["csrf"].encode())):
             # Same origin, stale token (another tab or an expired cookie): keep the text.
@@ -452,22 +480,31 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             )
         area, question, problem = clean(given["area"], given["question"])
         form = {"area": area, "question": question}
+        if problem is None and len(given["rendered"]) > MAX_SNAPSHOT:
+            problem = "snapshot"
         if problem:
             return review(request, artifact, version, status=422, form=form, error=problem)
         locale = i18n.resolve_locale(request.cookies.get(i18n.LOCALE_COOKIE))
 
         def answer_it() -> str:
-            # Reading and hashing the stored HTML, projecting it and Hermes all stay off the
-            # event loop. Missing or modified HTML fails closed like the raw content route.
-            try:
-                html = artifacts.content(key, number)
-            except ArtifactIntegrityError as exc:
-                raise HTTPException(500, "The stored HTML failed its integrity check.") from exc
-            if html is None:
-                raise HTTPException(404, "No stored HTML for this version.")
-            projection = project(html)
+            # Reading and hashing the stored HTML, building the context and Hermes all stay
+            # off the event loop. Missing or modified HTML fails closed even with a snapshot.
+            html = stored_html(key, number)
+            # The browser's snapshot of the rendered screen is preferred: script-drawn
+            # Artifacts show little in their stored HTML. It is context, never identity.
+            screen = screen_text(given["rendered"])
+            context = screen or project(html)
             return studio.ask(
-                compose(version.title, key, number, area, question, projection, locale)
+                compose(
+                    version.title,
+                    key,
+                    number,
+                    area,
+                    question,
+                    context,
+                    locale,
+                    rendered=bool(screen),
+                )
             )
 
         with studio.questions_in_flight.hold(question_key(key, number, area, question)) as free:

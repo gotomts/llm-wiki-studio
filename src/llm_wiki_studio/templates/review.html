@@ -2,6 +2,7 @@
 {% from "_macros.html" import artifact_frame with context %}
 {% set section = "artifacts" %}
 {% set content_url = "/artifacts/" ~ artifact.id ~ "/versions/" ~ shown.version ~ "/content" %}
+{% block scripts %}<script src="/static/review.js" defer></script>{% endblock %}
 {% block title %}{{ _("Review: {title}", title=shown.title) }}{% endblock %}
 {% block main %}
 <p class="crumbs"><a href="/artifacts">{{ _("Artifacts") }}</a> / <a href="/artifacts/{{ artifact.id }}?version={{ shown.version }}">{{ artifact.title }}</a></p>
@@ -14,7 +15,7 @@
   </dl>
   <p class="artifact-actions"><a class="button" href="{{ content_url }}" target="_blank" rel="noopener">{{ _("Open full view") }}</a></p>
 </div>
-{{ artifact_frame(artifact, shown, sandbox) }}
+{{ artifact_frame(artifact, shown, sandbox, nonce) }}
 
 <section class="question" aria-labelledby="ask-h">
   <h2 id="ask-h" tabindex="-1">{{ _("Ask about this version") }}</h2>
@@ -29,10 +30,12 @@
   </div>
   {% endif %}
   {% if error %}
-  <p class="notice problem" role="alert" id="ask-error">{% if error == "area" %}{{ _("Name the area of the screen, in at most {n} characters.", n=limits.area) }}{% elif error == "question" %}{{ _("Write the question as plain text, in at most {n} characters.", n=limits.question) }}{% elif error == "expired" %}{{ _("This form expired. Your text is kept: send it again.") }}{% elif error == "busy" %}{{ _("Too many questions just now. Wait a few minutes and send it again.") }}{% else %}{{ _("Hermes could not answer. Your question is kept: send it again.") }}{% endif %}</p>
+  <p class="notice problem" role="alert" id="ask-error">{% if error == "area" %}{{ _("Name the area of the screen, in at most {n} characters.", n=limits.area) }}{% elif error == "question" %}{{ _("Write the question as plain text, in at most {n} characters.", n=limits.question) }}{% elif error == "expired" %}{{ _("This form expired. Your text is kept: send it again.") }}{% elif error == "snapshot" %}{{ _("What the Artifact shows was too long to send. Reload the page and send it again.") }}{% elif error == "busy" %}{{ _("Too many questions just now. Wait a few minutes and send it again.") }}{% else %}{{ _("Hermes could not answer. Your question is kept: send it again.") }}{% endif %}</p>
   {% endif %}
-  <form class="question-form" method="post" action="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/questions#ask-h">
+  <p class="notice problem" id="ask-snapshot-problem" role="alert" hidden data-message="{{ _('Could not read what the Artifact shows. Your question is kept: wait for the Artifact to finish loading and send it again.') }}"></p>
+  <form class="question-form" method="post" action="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/questions#ask-h" data-review-nonce="{{ nonce }}" data-snapshot-max="{{ snapshot.message }}" data-context-max="{{ snapshot.context }}" data-snapshot-wait="3000">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rendered" value="">
     <p class="quiet">{{ _("Sent with artifact {key}, version {n}. Hermes answers on this page.", key=artifact.id, n=shown.version) }}</p>
     <p>
       <label for="ask-area">{{ _("Area of the screen") }}</label>

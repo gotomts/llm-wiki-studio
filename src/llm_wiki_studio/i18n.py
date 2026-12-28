@@ -210,6 +210,14 @@ JA: dict[str, str] = {
         "アーティファクト {key} のバージョン {n} を添えて送ります。"
         "このページに Hermes が回答します。"
     ),
+    "Could not read what the Artifact shows. Your question is kept: wait for the Artifact to finish loading and send it again.": (  # noqa: E501
+        "アーティファクトの画面の表示内容を読み取れませんでした。入力内容は残っています。"
+        "表示が終わるのを待ってから、もう一度送ってください。"
+    ),
+    "What the Artifact shows was too long to send. Reload the page and send it again.": (
+        "アーティファクトの表示内容が長すぎて送れませんでした。"
+        "ページを再読み込みして、もう一度送ってください。"
+    ),
     "This form expired. Your text is kept: send it again.": (
         "フォームの有効期限が切れました。入力内容は残っています。もう一度送ってください。"
     ),
@@ -577,6 +585,7 @@ JA: dict[str, str] = {
         "Studio のページから送られた質問ではありません。"
     ),
     "This question is too large.": "この質問は大きすぎます。",
+    "This review frame address is not valid.": "この確認用フレームのアドレスは正しくありません。",
     "This question has too many fields.": "この質問には項目が多すぎます。",
     "This form has expired. Reload the page and try again.": (
         "このフォームは有効期限切れです。ページを再読み込みしてやり直してください。"
