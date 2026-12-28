@@ -190,38 +190,28 @@ JA: dict[str, str] = {
     "Review: {title}": "確認: {title}",
     "Artifact key": "アーティファクトキー",
     "Ask about this version": "このバージョンについて質問する",
-    "Question sent to the source Discord thread.": "元の Discord スレッドに質問を送りました。",
-    "Open the posted message in Discord": "Discord で送信したメッセージを開く",
-    "Questions are unavailable: this version has no single recorded Discord thread.": (
-        "質問できません。このバージョンの送信先 Discord スレッドが 1 つに定まりません。"
+    "Hermes answered about {key}, version {n}.": (
+        "Hermes が {key} のバージョン {n} について回答しました。"
     ),
-    "Questions are unavailable: Discord delivery is not configured.": (
-        "質問できません。Discord への送信が設定されていません。"
-    ),
+    "Answer": "回答",
     "Name the area of the screen, in at most {n} characters.": (
         "画面上の場所を {n} 文字以内で入力してください。"
     ),
     "Write the question as plain text, in at most {n} characters.": (
         "質問をテキストで {n} 文字以内で入力してください。"
     ),
-    "Too long for one Discord message. Shorten it and send it again.": (
-        "Discord の 1 メッセージに収まりません。短くしてもう一度送ってください。"
-    ),
     "Too many questions just now. Wait a few minutes and send it again.": (
         "短時間に質問が多すぎます。数分待ってからもう一度送ってください。"
     ),
-    "The question could not be delivered to Discord. Send it again.": (
-        "Discord に質問を届けられませんでした。もう一度送ってください。"
+    "Hermes could not answer. Your question is kept: send it again.": (
+        "Hermes が回答できませんでした。入力内容は残っています。もう一度送ってください。"
     ),
-    "Sent with artifact {key}, version {n}, to its source Discord thread.": (
-        "アーティファクト {key} のバージョン {n} を添えて、元の Discord スレッドに送ります。"
+    "Sent with artifact {key}, version {n}. Hermes answers on this page.": (
+        "アーティファクト {key} のバージョン {n} を添えて送ります。"
+        "このページに Hermes が回答します。"
     ),
     "This form expired. Your text is kept: send it again.": (
         "フォームの有効期限が切れました。入力内容は残っています。もう一度送ってください。"
-    ),
-    "The question could not be delivered: Studio's Discord bot is not allowed to post in this thread. Ask the operator to check its access.": (  # noqa: E501
-        "質問を届けられませんでした。Studio の Discord bot にこのスレッドへの投稿権限がありません。"
-        "運用者に権限の確認を依頼してください。"
     ),
     "Area of the screen": "画面上の場所",
     "For example: the legend at the top left.": "例: 左上の凡例",

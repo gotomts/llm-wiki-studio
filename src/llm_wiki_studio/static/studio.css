@@ -301,6 +301,13 @@ details > summary.message-text { cursor: pointer; }
 .question-form [aria-invalid="true"] { border-color: #a3242a; }
 .question-form button { justify-self: start; }
 .notice.problem { background: #fdeceb; border-left-color: #a3242a; }
+.answered { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; margin-bottom: 1rem; }
+.answered .quiet { margin-top: 0; }
+.asked { display: grid; gap: 0.3rem; margin: 0; }
+.asked dt { color: var(--muted); font-weight: 600; }
+.asked dd { margin: 0 0 0.6rem; min-width: 0; }
+/* Model output is escaped text: keep its line breaks, never let it widen the page. */
+.answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 52rem) {
   .topic-layout, .artifact-facts { grid-template-columns: 1fr; }
   /* Narrow screens: the artifacts come first, then what is known, then the source. */
