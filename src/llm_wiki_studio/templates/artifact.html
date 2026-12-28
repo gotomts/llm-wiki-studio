@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import note_links with context %}
+{% from "_macros.html" import artifact_frame, note_links with context %}
 {% set section = "artifacts" %}
 {% set current = shown.version == artifact.current_version %}
 {% set content_url = "/artifacts/" ~ artifact.id ~ "/versions/" ~ shown.version ~ "/content" %}
@@ -15,9 +15,9 @@
 
 <div class="artifact-bar">
   <p>{% if current %}<span class="current-mark">{{ _("Version {n}", n=shown.version) }}</span> {{ _("(current)") }}{% else %}{{ _("Version {n} of {total}", n=shown.version, total=artifact.current_version) }}{% endif %} · {{ _("Stored {when}", when=shown.created_at|when) }}</p>
-  <a class="button" href="{{ content_url }}" target="_blank" rel="noopener">{{ _("Open full view") }}</a>
+  <p class="artifact-actions"><a class="button" href="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/review">{{ _("Review and ask") }}</a> <a class="button" href="{{ content_url }}" target="_blank" rel="noopener">{{ _("Open full view") }}</a></p>
 </div>
-<iframe class="artifact-frame" src="{{ content_url }}" sandbox="{{ sandbox }}" referrerpolicy="no-referrer" title="{{ _('{title}, version {n}', title=shown.title, n=shown.version) }}"></iframe>
+{{ artifact_frame(artifact, shown, sandbox) }}
 
 <div class="artifact-facts">
   <section aria-labelledby="origin-h">

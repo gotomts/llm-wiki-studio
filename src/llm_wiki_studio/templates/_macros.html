@@ -75,3 +75,8 @@
   <li><span class="swatch swatch-dead"></span>{{ _("Dead link") }}</li>
 </ul>
 {%- endmacro %}
+
+{# The stored HTML, byte for byte, in an opaque-origin sandbox. #}
+{% macro artifact_frame(artifact, shown, sandbox) -%}
+<iframe class="artifact-frame" src="/artifacts/{{ artifact.id }}/versions/{{ shown.version }}/content" sandbox="{{ sandbox }}" referrerpolicy="no-referrer" title="{{ _('{title}, version {n}', title=shown.title, n=shown.version) }}"></iframe>
+{%- endmacro %}
