@@ -71,6 +71,10 @@ def test_tools_have_hermes_safe_names_and_strict_structured_schemas(tmp_path: Pa
             "memory_curate",
             "memory_stats",
             "memory_correct",
+            "idea_create",
+            "idea_list",
+            "idea_read",
+            "idea_update",
         }
     )
     for tool in tools:

@@ -24,10 +24,13 @@ runs on the same computer as Hermes, without authentication, listening on loopba
   stable key. Registering the current HTML again changes nothing. Any other HTML, even the bytes of
   an earlier version, becomes the next immutable version and the current one, and every earlier
   version stays viewable.
-- **Finds all three.** One search covers conversation topics (including phrases from the source
-  conversation), current compiled Wiki notes and visual artifacts, and labels each result with its
-  type. A note is found by its current revision only: superseded text stays in its history and raw
-  captured turns are never results. The home page explains the three kinds, counts each, and shows
+- **Shelves Ideas.** Uncommitted proposals for any project, product or theme are saved from a phone
+  or on the owner's explicit request to Hermes, and kept apart from the wiki. Saving or adopting
+  one starts nothing. See [Ideas](#ideas).
+- **Finds all of it.** One search covers conversation topics (including phrases from the source
+  conversation), current compiled Wiki notes, visual artifacts and Ideas, and labels each result with
+  its type. A note is found by its current revision only: superseded text stays in its history and raw
+  captured turns are never results. The home page explains the four kinds, counts each, and shows
   recent updates, recent Wiki notes, the artifact shelf and the topics.
 - **Compiles a wiki.** Meaningful agent turns are captured into a chronological layer and curated
   through llmwiki-harness into atomic compiled notes (entities, concepts, comparisons, projects and
@@ -69,6 +72,9 @@ The CLI behind those targets:
 | `llm-wiki-studio serve [--sync-interval S]` | Web app; with an interval it also synchronizes in the background |
 | `llm-wiki-studio artifact add --key K --file F --title T [...]` | Store a self-contained HTML file as a version and print its Studio URL as JSON |
 | `llm-wiki-studio artifact list` | List stored artifacts with their current version |
+| `llm-wiki-studio idea add --title T [--body B] [--scope S] [...]` | Save one uncommitted Idea, with its known source and related topics or artifacts; prints it as JSON |
+| `llm-wiki-studio idea list [--query Q] [--status S] [--scope S]` | List or search Ideas, newest updated first, as JSON |
+| `llm-wiki-studio idea show ID` / `idea update ID [...]` | Print one Idea, or change only the given fields of it |
 | `llm-wiki-studio capture --session-id S --user U --assistant A [...]` | Capture one agent turn into the chronicle; prints `captured`, `duplicate` or `excluded` as JSON |
 | `llm-wiki-studio curate [--limit N]` | One bounded curation run (after any run in progress); prints counts and errors as JSON |
 | `llm-wiki-studio curate --catch-up [--limit N] [--max-batches M]` | Work off a backlog: bounded runs one after another (default at most 10), one JSON line each, until nothing is pending; exits 1 when a run curates nothing while turns remain |
@@ -220,6 +226,27 @@ its own records stay authoritative.
   `[[` (in history, beyond the link limit) is escaped as `[\[`. Aliases are a block list,
   because the engine splits an inline list on commas.
 
+## Ideas
+
+An Idea is an uncommitted proposal: a title, optional details, an optional free-text scope (blank is
+unclassified), related topics and artifacts, source references and a status of `inbox`,
+`considering`, `adopted`, `parked` or `rejected`.
+
+- **Nothing follows from an Idea.** No status, `adopted` included, authorizes implementation,
+  creates an Issue or writes a note. An Issue reference is stored only when given explicitly.
+- **Outside the wiki.** Ideas are records of their own kind and are never projected into the
+  llmwiki vault, so recall, curation and conflict detection never read them. Home search reads them
+  from the records and lists them after the wiki's own results.
+- **History.** Every status change keeps its time and its reason, if one was given. Ideas are
+  authority: backup, restore and health cover them. An existing data directory needs no migration.
+- **Web.** `/ideas` saves, lists, searches and filters Ideas; `/ideas/{id}` shows one, edits it,
+  changes its status and replaces its related topics and artifacts by choosing among stored ones. Forms require the Studio's own origin and a CSRF token, and refused input
+  stays in the form.
+- **Agents.** `idea_create`, `idea_list`, `idea_read` and `idea_update` are MCP tools, used only when
+  the owner explicitly asks. Saving an Idea is not a capture and starts no curation. Provenance,
+  including who said it (`speaker`, `speaker_id`), is stored exactly as given and never inferred;
+  updates add sources and never remove one.
+
 ## Linked graph
 
 The graph is llmwiki-harness's own `LinkGraph` over the derived vault, so it is derived and
@@ -285,7 +312,7 @@ more than one strategy finds something. No semantic or vector strategy exists in
   and their history never change.
 - **Diagnostics.** `/recall` shows the query tokens, strategies, fused results, provenance and
   the exact context block in Japanese or English. It never records recall, and neither does the home
-  search of topics, Wiki notes and artifacts.
+  search of topics, Wiki notes, artifacts and Ideas.
 
 ## Evaluation, health and recovery
 
@@ -294,7 +321,7 @@ more than one strategy finds something. No semantic or vector strategy exists in
 The baseline this repository proves is exactly: capture of meaningful agent turns into a
 chronicle; curation through llmwiki-harness into compiled notes (entity, concept, comparison,
 project, query) with aliases, explicit wikilinks, source turns and revision history; owner-authorized
-corrections through conflicts; keyword, graph and temporal retrieval fused with RRF and checked
+corrections through conflicts; an Ideas stock apart from the wiki; keyword, graph and temporal retrieval fused with RRF and checked
 against the records; token-budget recall with a source marker per entry; the Hermes memory
 protocol over MCP; versioned HTML artifacts; health, backup, restore and recovery. It has no
 semantic or vector retrieval, no multi-user access control and no model-judged answer quality.
@@ -303,7 +330,7 @@ semantic or vector retrieval, no multi-user access control and no model-judged a
 
 | Authoritative (backed up, restored, never rebuilt) | Derived (rebuilt by `recover`, never backed up) |
 | --- | --- |
-| Every record in `studio.db`: captures, compiled notes with all revisions, conflicts, topics, evidence, artifacts and artifact versions, sync and session bookkeeping | `vault/`: the Markdown projection of the records |
+| Every record in `studio.db`: captures, compiled notes with all revisions, conflicts, topics, evidence, artifacts and artifact versions, Ideas with their status history, sync and session bookkeeping | `vault/`: the Markdown projection of the records |
 | `artifacts/<key>/v<n>.html`: the stored HTML of every artifact version | `vault/.llmwiki/`: the engine's index state, link graph and memory-strength table |
 | | Studio HTML pages and SVG drawings, rendered per request |
 
@@ -349,7 +376,8 @@ only, not answer quality or other data.
 
 `llm-wiki-studio health`, `GET /api/health` and the Health page report the authority and the
 derived state apart. Authority defects (unreadable records, references to missing records,
-artifact versions out of sequence or without their artifact, evidence or captures naming a
+artifact versions out of sequence or without their artifact, Ideas whose history does not end in their
+status or whose related records are missing, evidence or captures naming a
 missing topic, stored HTML missing or not matching its hash) can only be repaired by restoring a
 backup. Derived drift is repaired by `recover`: the vault missing, its files not matching a fresh
 projection of the records into a temporary directory, the engine's `SCHEMA.md` missing; the
@@ -433,8 +461,8 @@ for the Hermes profile owner; Studio never modifies Hermes.
 It also ships the agent memory protocol, so the wiki changes what Hermes answers:
 
 - **MCP tools.** `llm-wiki-studio mcp` is an MCP stdio server with `memory_search`, `memory_recall`,
-  `memory_capture`, `memory_curate`, `memory_stats` and `memory_correct`: strict input schemas,
-  structured answers. It needs `LLM_WIKI_STUDIO_DATA_DIR` set explicitly.
+  `memory_capture`, `memory_curate`, `memory_stats` and `memory_correct`, plus the
+  `idea_*` tools for [Ideas](#ideas): strict input schemas, structured answers. It needs `LLM_WIKI_STUDIO_DATA_DIR` set explicitly.
 - **Protocol skill.** `llm-wiki-memory` tells Hermes to recall before answering substantive requests and
   cite the sources and capture only meaningful turns afterwards; Studio curates captured turns by
   itself, so Hermes calls `memory_curate` only when the owner asks.

@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -33,6 +33,17 @@ from llm_wiki_studio.artifacts import (
 from llm_wiki_studio.graph import NoteNeighborhood
 from llm_wiki_studio.graph_map import draw_neighborhood, draw_wiki
 from llm_wiki_studio.hermes import HermesError
+from llm_wiki_studio.ideas import (
+    MAX_BODY,
+    MAX_ISSUE,
+    MAX_LINKS,
+    MAX_REASON,
+    MAX_SCOPE,
+    MAX_TITLE,
+    IdeaCreate,
+    IdeaError,
+    IdeaUpdate,
+)
 from llm_wiki_studio.lifecycle import FOLDERS, MAX_BATCH, TurnInput
 from llm_wiki_studio.models import (
     Artifact,
@@ -40,6 +51,8 @@ from llm_wiki_studio.models import (
     ArtifactVersion,
     Capture,
     CompiledNote,
+    Idea,
+    IdeaStatus,
     SourceRef,
     SyncRun,
     Topic,
@@ -102,6 +115,18 @@ FUNNEL_HEADER = "tailscale-funnel-request"
 FUNNEL_FALSE = {"0", "?0", "false", "no", "off"}
 MAX_RETURN_PATH = 2048
 MAX_FORM_FIELDS = 20
+MAX_CHOICES = 1000  # ticked related records one form may post; more than MAX_LINKS is refused
+# Several times the largest valid Idea form, so an overlong text still comes back to its owner.
+MAX_IDEA_FORM_BYTES = 1024 * 1024
+IDEA_LIMITS = {
+    "title": MAX_TITLE,
+    "body": MAX_BODY,
+    "scope": MAX_SCOPE,
+    "reason": MAX_REASON,
+    "issue": MAX_ISSUE,
+    "links": MAX_LINKS,
+}
+IDEA_STATUSES = get_args(IdeaStatus)
 
 
 class SourceIn(BaseModel):
@@ -130,6 +155,51 @@ def _same_origin(source: str, request: Request) -> bool:
     netloc = urlsplit(source).netloc
     served_as = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
     return bool(netloc) and netloc in served_as
+
+
+async def _read_fields(
+    request: Request, max_bytes: int, what: str, max_fields: int = MAX_FORM_FIELDS
+) -> dict[str, list[str]]:
+    """The values of each field of a form posted by a Studio page, bounded in size."""
+    # The guard refuses foreign origins; a form also requires the page's own.
+    source = request.headers.get("origin") or request.headers.get("referer")
+    if not (source and _same_origin(source, request)):
+        raise HTTPException(403, f"This {what} did not come from a Studio page.")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > max_bytes:
+            raise HTTPException(413, f"This {what} is too large.")
+    try:
+        return parse_qs(
+            body.decode("utf-8", "replace"), keep_blank_values=True, max_num_fields=max_fields
+        )
+    except ValueError as exc:
+        raise HTTPException(400, f"This {what} has too many fields.") from exc
+
+
+async def _read_form(request: Request, max_bytes: int, what: str) -> dict[str, str]:
+    """`_read_fields` of a form whose fields each hold one value."""
+    fields = await _read_fields(request, max_bytes, what)
+    return {name: values[0] for name, values in fields.items()}
+
+
+def _csrf_ok(request: Request, form: dict[str, str]) -> bool:
+    """False for a stale token: another tab, or an expired cookie."""
+    cookie = request.cookies.get(CSRF_COOKIE) or ""
+    given = form.get("csrf", "")
+    return bool(cookie) and secrets.compare_digest(cookie.encode(), given.encode())
+
+
+def _with_csrf(response: HTMLResponse, token: str, path: str) -> HTMLResponse:
+    # The form must post its Origin; same-origin keeps it off every other request.
+    response.headers["referrer-policy"] = "same-origin"
+    response.set_cookie(CSRF_COOKIE, token, httponly=True, samesite="lax", path=path)
+    return response
+
+
+def _csrf_token(request: Request, *, fresh: bool = False) -> str:
+    return (not fresh and request.cookies.get(CSRF_COOKIE)) or secrets.token_urlsafe(32)
 
 
 def _local_path(target: str) -> str:
@@ -314,6 +384,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             topics=[topic_view(t) for t in stock.topics()],
             notes=notes,
             artifacts=artifacts.all(),
+            ideas=stock.ideas.all(),
         )
 
     @app.get("/search", response_class=HTMLResponse)
@@ -426,7 +497,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
         answered: dict[str, str] | None = None,
         fresh: bool = False,
     ) -> HTMLResponse:
-        token = (not fresh and request.cookies.get(CSRF_COOKIE)) or secrets.token_urlsafe(32)
+        token = _csrf_token(request, fresh=fresh)
         response = render(
             request,
             "review.html",
@@ -442,11 +513,8 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             limits={"question": MAX_QUESTION},
         )
         response.status_code = status
-        # The form must post its Origin; same-origin keeps it off every other request.
-        response.headers["referrer-policy"] = "same-origin"
         response.headers["content-security-policy"] = REVIEW_CSP
-        response.set_cookie(CSRF_COOKIE, token, httponly=True, samesite="lax", path="/artifacts")
-        return response
+        return _with_csrf(response, token, "/artifacts")
 
     @app.get("/artifacts/{key}/versions/{number}/review", response_class=HTMLResponse)
     def artifact_review(request: Request, key: str, number: int) -> HTMLResponse:
@@ -455,25 +523,10 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
     @app.post("/artifacts/{key}/versions/{number}/questions", response_class=HTMLResponse)
     async def artifact_question(request: Request, key: str, number: int) -> HTMLResponse:
         artifact, version = require_version(key, number)
-        # The guard refuses foreign origins; a question also requires the page's own.
-        source = request.headers.get("origin") or request.headers.get("referer")
-        if not (source and _same_origin(source, request)):
-            raise HTTPException(403, "This question did not come from a Studio page.")
-        body = bytearray()
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > MAX_FORM_BYTES:
-                raise HTTPException(413, "This question is too large.")
-        try:
-            fields = parse_qs(body.decode("utf-8", "replace"), max_num_fields=MAX_FORM_FIELDS)
-        except ValueError as exc:
-            raise HTTPException(400, "This question has too many fields.") from exc
+        fields = await _read_form(request, MAX_FORM_BYTES, "question")
         # A page opened before the one-field form may still post `area`; it is never read.
-        names = ("csrf", "question", "rendered")
-        given = {name: (fields.get(name) or [""])[0] for name in names}
-        cookie = request.cookies.get(CSRF_COOKIE) or ""
-        if not (cookie and secrets.compare_digest(cookie.encode(), given["csrf"].encode())):
-            # Same origin, stale token (another tab or an expired cookie): keep the text.
+        given = {name: fields.get(name, "") for name in ("question", "rendered")}
+        if not _csrf_ok(request, fields):  # keep the text
             typed = {"question": given["question"]}
             return review(
                 request, artifact, version, status=403, form=typed, error="expired", fresh=True
@@ -522,6 +575,156 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
                 )
                 return review(request, artifact, version, status=502, form=form, error="answer")
         return review(request, artifact, version, answered={**form, "answer": answer})
+
+    # -- Ideas: uncommitted proposals; no route here creates an Issue or starts work ------
+
+    def ideas_page(
+        request: Request,
+        *,
+        status: int = 200,
+        form: dict[str, str] | None = None,
+        problems: set[str] | None = None,
+        filters: dict[str, str] | None = None,
+    ) -> HTMLResponse:
+        token = _csrf_token(request, fresh=problems == {"expired"})
+        filters = filters or {"query": "", "status": "", "scope": ""}
+        every = stock.ideas.all()
+        response = render(
+            request,
+            "ideas.html",
+            ideas=stock.ideas.find(**filters),
+            total=len(every),
+            scopes=sorted({i.scope for i in every if i.scope}),
+            statuses=IDEA_STATUSES,
+            filters=filters,
+            form=form or {},
+            problems=problems or set(),
+            limits=IDEA_LIMITS,
+            csrf=token,
+        )
+        response.status_code = status
+        return _with_csrf(response, token, "/ideas")
+
+    def require_idea(idea_id: str) -> Idea:
+        idea = stock.ideas.get(idea_id)
+        if idea is None:
+            raise HTTPException(404, "No Idea with this address.")
+        return idea
+
+    def idea_view(
+        request: Request,
+        idea: Idea,
+        *,
+        status: int = 200,
+        form: dict[str, str] | None = None,
+        problems: set[str] | None = None,
+        chosen: dict[str, list[str]] | None = None,
+    ) -> HTMLResponse:
+        """One Idea; `form` holds refused typed text and `chosen` refused related ids, both
+        shown over the stored values."""
+        chosen = chosen or {"topic": idea.topic_ids, "artifact": idea.artifact_ids}
+        choices: dict[str, list[Topic] | list[Artifact]] = {
+            "topic": stock.topics(),
+            "artifact": artifacts.all(),
+        }
+        known = {kind: {r.id for r in records} for kind, records in choices.items()}
+        token = _csrf_token(request, fresh=problems == {"expired"})
+        response = render(
+            request,
+            "idea.html",
+            idea=idea,
+            topics=[t for i in idea.topic_ids if (t := stock.topic(i))],
+            artifacts=[a for i in idea.artifact_ids if (a := artifacts.get(i))],
+            choices=choices,
+            chosen=chosen,
+            missing=[i for kind, ids in chosen.items() for i in ids if i not in known[kind]],
+            statuses=IDEA_STATUSES,
+            form=form or {},
+            problems=problems or set(),
+            limits=IDEA_LIMITS,
+            csrf=token,
+            here=f"/ideas/{idea.id}",  # a refused post is not an address to return to
+        )
+        response.status_code = status
+        return _with_csrf(response, token, "/ideas")
+
+    def problems_of(exc: ValidationError | IdeaError) -> set[str]:
+        """The form fields to correct."""
+        if isinstance(exc, IdeaError):
+            return {exc.field}
+        names = {str(e["loc"][0]) for e in exc.errors() if e["loc"]}
+        return {"issue" if n == "adopted_issue" else n for n in names}
+
+    @app.get("/ideas", response_class=HTMLResponse)
+    def idea_library(
+        request: Request, q: str = "", status: str = "", scope: str = ""
+    ) -> HTMLResponse:
+        if status and status not in IDEA_STATUSES:
+            raise HTTPException(422, "No such Idea status.")
+        return ideas_page(request, filters={"query": q, "status": status, "scope": scope})
+
+    @app.post("/ideas")
+    async def idea_create(request: Request) -> Response:
+        form = await _read_form(request, MAX_IDEA_FORM_BYTES, "Idea")
+        if not _csrf_ok(request, form):
+            return ideas_page(request, status=403, form=form, problems={"expired"})
+        try:
+            given = {name: form.get(name, "") for name in ("title", "body", "scope")}
+            idea = stock.ideas.create(IdeaCreate.model_validate(given))
+        except ValidationError as exc:
+            return ideas_page(request, status=422, form=form, problems=problems_of(exc))
+        return RedirectResponse(f"/ideas/{idea.id}", status_code=303)
+
+    @app.get("/ideas/{idea_id}", response_class=HTMLResponse)
+    def idea_page(request: Request, idea_id: str) -> HTMLResponse:
+        return idea_view(request, require_idea(idea_id))
+
+    async def change_idea(request: Request, idea_id: str, names: dict[str, str]) -> Response:
+        """Apply the posted fields among `names` (form field -> `IdeaUpdate` field)."""
+        idea = require_idea(idea_id)
+        form = await _read_form(request, MAX_IDEA_FORM_BYTES, "Idea")
+        if not _csrf_ok(request, form):
+            return idea_view(request, idea, status=403, form=form, problems={"expired"})
+        given = {field: form[name] for name, field in names.items() if name in form}
+        try:
+            stock.ideas.update(IdeaUpdate.model_validate({"id": idea.id, **given}))
+        except (ValidationError, IdeaError) as exc:
+            return idea_view(request, idea, status=422, form=form, problems=problems_of(exc))
+        return RedirectResponse(f"/ideas/{idea.id}", status_code=303)
+
+    @app.post("/ideas/{idea_id}")
+    async def idea_edit(request: Request, idea_id: str) -> Response:
+        return await change_idea(
+            request, idea_id, {"title": "title", "body": "body", "scope": "scope"}
+        )
+
+    @app.post("/ideas/{idea_id}/links")
+    async def idea_links(request: Request, idea_id: str) -> Response:
+        """Replace the related topics and artifacts by the ticked ones; none ticked clears."""
+        idea = require_idea(idea_id)
+        fields = await _read_fields(request, MAX_IDEA_FORM_BYTES, "Idea", MAX_CHOICES)
+        chosen: dict[str, list[str]] = {}
+        for kind, stored_ids in (("topic", idea.topic_ids), ("artifact", idea.artifact_ids)):
+            ticked = fields.get(kind, [])
+            # Kept links keep their stored order: the page's order of choices means nothing.
+            kept = [i for i in stored_ids if i in ticked]
+            chosen[kind] = [*kept, *(i for i in ticked if i not in kept)]
+        if not _csrf_ok(request, {"csrf": fields.get("csrf", [""])[0]}):
+            return idea_view(request, idea, status=403, problems={"expired"}, chosen=chosen)
+        try:
+            change = {"topic_ids": chosen["topic"], "artifact_ids": chosen["artifact"]}
+            stock.ideas.update(IdeaUpdate.model_validate({"id": idea.id, **change}))
+        except (ValidationError, IdeaError) as exc:
+            return idea_view(request, idea, status=422, problems=problems_of(exc), chosen=chosen)
+        return RedirectResponse(f"/ideas/{idea.id}", status_code=303)
+
+    @app.post("/ideas/{idea_id}/status")
+    async def idea_status(request: Request, idea_id: str) -> Response:
+        return await change_idea(
+            request,
+            idea_id,
+            {"status": "status", "reason": "reason", "issue": "adopted_issue"},
+        )
 
     @app.get("/notes", response_class=HTMLResponse)
     def note_library(request: Request) -> HTMLResponse:

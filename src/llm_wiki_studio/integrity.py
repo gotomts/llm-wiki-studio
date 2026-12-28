@@ -18,6 +18,7 @@ from llm_wiki_studio.models import (
     CompiledNote,
     Conflict,
     Evidence,
+    Idea,
     Stored,
     Topic,
 )
@@ -83,4 +84,9 @@ def reference_defects(records: Records) -> Counter[str]:
             latest is None or latest.content_hash != artifact.current_hash
         ):
             found["artifact-version-missing"] += 1
+    for idea in records.of(Idea):
+        if not idea.history or idea.history[-1].status != idea.status:
+            found["idea-history"] += 1
+        if not (topics.issuperset(idea.topic_ids) and artifacts.keys() >= {*idea.artifact_ids}):
+            found["idea-reference-missing"] += 1
     return +found  # drops zero counts

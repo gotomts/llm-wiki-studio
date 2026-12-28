@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_idea_macros.html" import choice_list, content_fields, invalid, labels, problem_list, status_name with context %}
+{% set section = "ideas" %}
+{% block title %}{{ idea.title }}{% endblock %}
+{% block main %}
+<p class="crumbs"><a class="tap" href="/ideas">{{ _("Ideas") }}</a></p>
+<h1>{{ idea.title }}</h1>
+<p class="entry-meta">{{ labels(idea) }}</p>
+{% if problems %}{{ problem_list(problems, limits, missing) }}{% endif %}
+{% if idea.body %}<div class="idea-body">{{ idea.body }}</div>{% endif %}
+<p class="quiet">{{ _("An Idea is not committed work. Its status records your decision only: Studio creates no Issue and starts no implementation.") }}</p>
+
+<section class="question" aria-labelledby="status-h">
+  <h2 id="status-h">{{ _("Change the status") }}</h2>
+  {% set shown_status = form.status if form.status in statuses else idea.status %}
+  <form class="question-form" method="post" action="/ideas/{{ idea.id }}/status">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><label for="idea-status">{{ _("Status") }}</label>
+      <select id="idea-status" name="status"{{ invalid("status", problems) }}>
+        {% for s in statuses %}<option value="{{ s }}"{% if s == shown_status %} selected{% endif %}>{{ status_name(s) }}</option>{% endfor %}
+      </select></p>
+    <p><label for="idea-reason">{{ _("Reason (optional)") }}</label>
+      <textarea id="idea-reason" name="reason" rows="2" maxlength="{{ limits.reason }}"{{ invalid("reason", problems) }}>
+{{ form.reason }}</textarea></p>
+    <p><label for="idea-issue">{{ _("Issue of an adopted Idea (optional)") }}</label>
+      <span class="hint" id="idea-issue-hint">{{ _("The URL or reference of an Issue that already exists. Studio only stores it.") }}</span>
+      <input id="idea-issue" type="text" name="issue" maxlength="{{ limits.issue }}" value="{{ form.issue if form.issue is defined else idea.adopted_issue or '' }}"{{ invalid("issue", problems) or ' aria-describedby="idea-issue-hint"'|safe }}></p>
+    <button type="submit">{{ _("Save status") }}</button>
+  </form>
+</section>
+
+<section class="question" aria-labelledby="edit-h">
+  <h2 id="edit-h">{{ _("Edit the Idea") }}</h2>
+  <form class="question-form" method="post" action="/ideas/{{ idea.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ content_fields(form if form.title is defined else idea, problems, limits) }}
+    <button type="submit">{{ _("Save changes") }}</button>
+  </form>
+</section>
+
+<section class="question" aria-labelledby="links-h">
+  <h2 id="links-h">{{ _("Related topics and artifacts") }}</h2>
+  <form class="question-form" method="post" action="/ideas/{{ idea.id }}/links">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="quiet" id="links-hint">{{ _("Tick what this Idea relates to. Saving replaces the current choice; ticking nothing removes every relation.") }}</p>
+    {{ choice_list("topic", _("Topics"), choices.topic, chosen.topic, "topic_ids" in problems) }}
+    {{ choice_list("artifact", _("Artifacts"), choices.artifact, chosen.artifact, "artifact_ids" in problems) }}
+    <button type="submit" aria-describedby="links-hint">{{ _("Save related records") }}</button>
+  </form>
+</section>
+
+<section aria-labelledby="history-h">
+  <h2 id="history-h">{{ _("Status history") }}</h2>
+  <ol class="timeline">
+    {% for h in idea.history %}
+    <li><time datetime="{{ h.at.isoformat() }}">{{ h.at|when }}</time>
+      <div><strong>{{ status_name(h.status) }}</strong>{% if h.reason %}<div class="idea-body">{{ h.reason }}</div>{% endif %}</div></li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section aria-labelledby="facts-h">
+  <h2 id="facts-h">{{ _("Where it came from") }}</h2>
+  <dl class="facts">
+    <dt>{{ _("Created") }}</dt><dd>{{ idea.created_at|when }}</dd>
+    <dt>{{ _("Updated") }}</dt><dd>{{ idea.updated_at|when }}</dd>
+    {% if idea.adopted_issue %}<dt>{{ _("Issue") }}</dt><dd>{% if idea.adopted_issue.startswith("https://") %}<a class="tap" href="{{ idea.adopted_issue }}" rel="noreferrer">{{ idea.adopted_issue }}</a>{% else %}{{ idea.adopted_issue }}{% endif %}</dd>{% endif %}
+    {% if topics %}<dt>{{ _("Related topics") }}</dt><dd><ul class="plain">{% for t in topics %}<li><a class="tap" href="/topics/{{ t.id }}">{{ t.title }}</a></li>{% endfor %}</ul></dd>{% endif %}
+    {% if artifacts %}<dt>{{ _("Related artifacts") }}</dt><dd><ul class="plain">{% for a in artifacts %}<li><a class="tap" href="/artifacts/{{ a.id }}">{{ a.title }}</a></li>{% endfor %}</ul></dd>{% endif %}
+  </dl>
+  {% for s in idea.sources %}
+  <h3>{{ _("Source") }}</h3>
+  <dl class="facts">
+    {% if s.platform %}<dt>{{ _("Platform") }}</dt><dd>{{ s.platform }}</dd>{% endif %}
+    {% if s.speaker %}<dt>{{ _("Author") }}</dt><dd>{{ s.speaker }}</dd>{% endif %}
+    {% if s.speaker_id %}<dt>{{ _("Author ID") }}</dt><dd><code>{{ s.speaker_id }}</code></dd>{% endif %}
+    {% if s.timestamp %}<dt>{{ _("Said") }}</dt><dd>{{ s.timestamp|when }}</dd>{% endif %}
+    {% if s.session_id %}<dt>{{ _("Session") }}</dt><dd><code>{{ s.session_id }}</code></dd>{% endif %}
+    {% if s.message_uid %}<dt>{{ _("Session message") }}</dt><dd><code>{{ s.message_uid }}</code></dd>{% endif %}
+    {% if s.chat_id %}<dt>{{ _("Thread or channel") }}</dt><dd><code>{{ s.chat_id }}</code></dd>{% endif %}
+    {% if s.platform_message_id %}<dt>{{ _("Message") }}</dt><dd><code>{{ s.platform_message_id }}</code></dd>{% endif %}
+    {% if s.url %}<dt>{{ _("Link") }}</dt><dd><a class="tap" href="{{ s.url }}" rel="noreferrer">{{ s.url }}</a></dd>{% endif %}
+  </dl>
+  {% else %}<p class="quiet">{{ _("No source message is recorded.") }}</p>
+  {% endfor %}
+</section>
+{% endblock %}

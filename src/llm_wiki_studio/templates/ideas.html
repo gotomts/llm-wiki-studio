@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_idea_macros.html" import content_fields, labels, problem_list, status_name with context %}
+{% set section = "ideas" %}
+{% block title %}{{ _("Ideas") }}{% endblock %}
+{% block main %}
+<h1>{{ _("Ideas") }}</h1>
+<p class="lede">{{ _("Proposals worth keeping, for any project or theme. They are not committed work: saving or adopting one starts nothing.") }}</p>
+
+<section class="idea-new" aria-labelledby="new-h">
+  <h2 id="new-h">{{ _("Save an Idea") }}</h2>
+  {% if problems %}{{ problem_list(problems, limits) }}{% endif %}
+  <form class="question-form" method="post" action="/ideas">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ content_fields(form, problems, limits) }}
+    <button type="submit">{{ _("Save Idea") }}</button>
+  </form>
+</section>
+
+<section aria-labelledby="list-h">
+  <h2 id="list-h">{{ _("Saved Ideas") }}</h2>
+  {% if not total %}
+  <p>{{ _("No Ideas yet. An Idea is an uncommitted proposal, not committed work: save one above and decide about it later.") }}</p>
+  {% else %}
+  <form class="question-form idea-filter" method="get" action="/ideas" role="search">
+    <p><label for="filter-q">{{ _("Words in the title, details or scope") }}</label>
+      <input id="filter-q" type="search" name="q" value="{{ filters.query }}"></p>
+    <p><label for="filter-status">{{ _("Status") }}</label>
+      <select id="filter-status" name="status">
+        <option value="">{{ _("Any status") }}</option>
+        {% for s in statuses %}<option value="{{ s }}"{% if s == filters.status %} selected{% endif %}>{{ status_name(s) }}</option>{% endfor %}
+      </select></p>
+    <p><label for="filter-scope">{{ _("Scope") }}</label>
+      <input id="filter-scope" type="search" name="scope" value="{{ filters.scope }}" list="known-scopes">
+      <datalist id="known-scopes">{% for s in scopes %}<option value="{{ s }}"></option>{% endfor %}</datalist></p>
+    <button type="submit">{{ _("Filter") }}</button>
+  </form>
+  {% if not ideas %}
+  <p>{{ _("No Ideas match.") }} <a class="tap" href="/ideas">{{ _("Show all Ideas") }}</a></p>
+  {% else %}
+  <ul class="topic-list">
+    {% for idea in ideas %}
+    <li class="topic-entry">
+      <h3><a class="tap" href="/ideas/{{ idea.id }}">{{ idea.title }}</a></h3>
+      <p class="entry-meta">{{ labels(idea) }} {{ _("Updated {day}.", day=idea.updated_at|day) }}</p>
+      {% if idea.body %}<p class="idea-excerpt">{{ idea.body|truncate(160) }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

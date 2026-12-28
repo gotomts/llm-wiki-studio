@@ -333,6 +333,7 @@ PAGES = (
     "/captures",
     "/graph",
     "/health",
+    "/ideas",
     "/no-such-page",
 )
 NAV = (
@@ -344,6 +345,7 @@ NAV = (
     ">Graph</a>",
     ">Recall</a>",
     ">Health</a>",
+    ">Ideas</a>",
 )
 # One shell phrase per page and locale; stored content never appears in this table.
 SHELL = {
@@ -360,6 +362,7 @@ SHELL = {
     "/graph": ("Wiki グラフ", "Wiki graph"),
     "/recall": ("想起の診断", "Recall diagnostics"),
     "/health": ("導出された状態", "Derived state"),
+    "/ideas": ("まだアイデアはありません", "No Ideas yet"),
     "/no-such-page": ("見つかりません", "Not found"),
 }
 

@@ -85,6 +85,25 @@ to curate. Call `mcp__llm_wiki_studio__memory_curate` only when the owner asks f
 if it answers `busy`, a run is already in progress. `mcp__llm_wiki_studio__memory_stats`
 shows pending, never-attempted, failed and held turns and when curation last ran.
 
+## 5. Ideas: only when the owner asks
+
+Ideas are uncommitted proposals for any project, kept apart from the wiki. They are not
+knowledge: never present one as decided, and recall never returns them.
+
+- Save an Idea only when the owner explicitly asks for it (for example "save this as an
+  Idea"), with `mcp__llm_wiki_studio__idea_create`. Never save one from ordinary conversation,
+  and never turn it into a note: do not capture that request with memory_capture.
+- Write `title`, `body` and `scope` from what the owner said; leave `scope` blank when they
+  named no project. In `sources` give the exact provenance you know (`session_id`:
+  `${HERMES_SESSION_ID}`, `platform`, `speaker`, `speaker_id`, `chat_id`,
+  `platform_message_id`, `url`) and leave out what you do not know. Never guess who said it.
+- Find Ideas with `mcp__llm_wiki_studio__idea_list` and read one with
+  `mcp__llm_wiki_studio__idea_read`.
+- Change one with `mcp__llm_wiki_studio__idea_update` only as the owner explicitly asked, with
+  their reason if they gave one. A status, `adopted` included, never authorizes implementation:
+  do not create an Issue or start work because of it, and set `adopted_issue` only to an
+  existing Issue the owner named.
+
 ## When the tools are not available
 
 If the `mcp__llm_wiki_studio__*` tools are not available, the integration is disabled
