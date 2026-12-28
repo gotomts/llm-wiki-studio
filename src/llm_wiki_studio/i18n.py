@@ -194,9 +194,6 @@ JA: dict[str, str] = {
         "Hermes が {key} のバージョン {n} について回答しました。"
     ),
     "Answer": "回答",
-    "Name the area of the screen, in at most {n} characters.": (
-        "画面上の場所を {n} 文字以内で入力してください。"
-    ),
     "Write the question as plain text, in at most {n} characters.": (
         "質問をテキストで {n} 文字以内で入力してください。"
     ),
@@ -221,8 +218,12 @@ JA: dict[str, str] = {
     "This form expired. Your text is kept: send it again.": (
         "フォームの有効期限が切れました。入力内容は残っています。もう一度送ってください。"
     ),
-    "Area of the screen": "画面上の場所",
-    "For example: the legend at the top left.": "例: 左上の凡例",
+    "Ask about the Artifact shown above. Hermes sees only this Artifact, not the rest of "
+    "Studio. To point at one part, name it in your question.": (
+        "上に表示中のアーティファクトについて質問してください。Hermes が見るのはこの"
+        "アーティファクトだけで、Studio のほかの画面は見ません。特定の部分について聞くときは、"
+        "質問の中でその部分を書いてください。"
+    ),
     "Question": "質問",
     "Send question": "質問を送る",
     # search

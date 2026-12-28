@@ -46,7 +46,6 @@ from llm_wiki_studio.models import (
 )
 from llm_wiki_studio.questions import (
     CSRF_COOKIE,
-    MAX_AREA,
     MAX_FORM_BYTES,
     MAX_QUESTION,
     MAX_SNAPSHOT,
@@ -437,10 +436,10 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             nonce=secrets.token_hex(16),  # binds the review script to this page's frame
             snapshot={"message": SNAPSHOT_MESSAGE_MAX, "context": MAX_SNAPSHOT},
             csrf=token,
-            form=form or {"area": "", "question": ""},
+            form=form or {"question": ""},
             error=error,
             answered=answered,
-            limits={"area": MAX_AREA, "question": MAX_QUESTION},
+            limits={"question": MAX_QUESTION},
         )
         response.status_code = status
         # The form must post its Origin; same-origin keeps it off every other request.
@@ -469,17 +468,18 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             fields = parse_qs(body.decode("utf-8", "replace"), max_num_fields=MAX_FORM_FIELDS)
         except ValueError as exc:
             raise HTTPException(400, "This question has too many fields.") from exc
-        names = ("csrf", "area", "question", "rendered")
+        # A page opened before the one-field form may still post `area`; it is never read.
+        names = ("csrf", "question", "rendered")
         given = {name: (fields.get(name) or [""])[0] for name in names}
         cookie = request.cookies.get(CSRF_COOKIE) or ""
         if not (cookie and secrets.compare_digest(cookie.encode(), given["csrf"].encode())):
             # Same origin, stale token (another tab or an expired cookie): keep the text.
-            typed = {"area": given["area"], "question": given["question"]}
+            typed = {"question": given["question"]}
             return review(
                 request, artifact, version, status=403, form=typed, error="expired", fresh=True
             )
-        area, question, problem = clean(given["area"], given["question"])
-        form = {"area": area, "question": question}
+        question, problem = clean(given["question"])
+        form = {"question": question}
         if problem is None and len(given["rendered"]) > MAX_SNAPSHOT:
             problem = "snapshot"
         if problem:
@@ -499,7 +499,6 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
                     version.title,
                     key,
                     number,
-                    area,
                     question,
                     context,
                     locale,
@@ -507,7 +506,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
                 )
             )
 
-        with studio.questions_in_flight.hold(question_key(key, number, area, question)) as free:
+        with studio.questions_in_flight.hold(question_key(key, number, question)) as free:
             # A double-click or a second tab asking the same thing waits for the first answer.
             if not free or not studio.question_limit.allow():
                 return review(request, artifact, version, status=429, form=form, error="busy")

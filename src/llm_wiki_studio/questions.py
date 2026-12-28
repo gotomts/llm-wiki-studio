@@ -1,7 +1,7 @@
 """Owner questions about one Artifact version, answered by Hermes on the review page.
 
 The question is about the exact stored version: Hermes gets its identity (from the route
-and the store, never the browser), the owner's area and question, and one bounded text
+and the store, never the browser), the owner's one question, and one bounded text
 context, all fenced as untrusted data. The context is what the review frame reported it
 shows (most Artifacts draw their state with JavaScript), or, without such a snapshot, a
 static projection of the stored HTML. Studio keeps no question, answer or capture: the
@@ -22,7 +22,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from html.parser import HTMLParser
 
-MAX_AREA = 120
 MAX_QUESTION = 1500
 MAX_PROJECTION = 12_000  # characters of Artifact text in one prompt
 MAX_SNAPSHOT = 16_000  # characters of normalized screen text the review page may send
@@ -40,15 +39,12 @@ INLINE = frozenset(
 )
 
 
-def clean(area: str, question: str) -> tuple[str, str, str | None]:
-    """Normalized area and question, plus the first problem with them (an error code)."""
-    area = " ".join(area.split())
+def clean(question: str) -> tuple[str, str | None]:
+    """The normalized question, plus its problem if it has one (an error code)."""
     question = question.replace("\r\n", "\n").strip()
-    if not area or len(area) > MAX_AREA or CONTROL.search(area):
-        return area, question, "area"
     if not question or len(question) > MAX_QUESTION or CONTROL.search(question):
-        return area, question, "question"
-    return area, question, None
+        return question, "question"
+    return question, None
 
 
 class _Text(HTMLParser):
@@ -130,7 +126,6 @@ def compose(
     title: str,
     key: str,
     number: int,
-    area: str,
     question: str,
     projection: str,
     locale: str,
@@ -146,7 +141,6 @@ def compose(
     context = "rendered_text" if rendered else "artifact_text"
     data = {
         "artifact_title": title,
-        "owner_area": area,
         "owner_question": question,
         context: projection,
     }
@@ -174,9 +168,9 @@ def compose(
         )
         + f"- This one-turn request has no Wiki recall and no memory. Base the answer on "
         f"{context} only and do not invent remembered context. Label anything that is not "
-        f"in {context} as not grounded in this Artifact. If {context} does not show the "
-        "area the owner names or does not support an answer, say plainly that the answer is "
-        "not grounded instead of inferring another action.\n"
+        f"in {context} as not grounded in this Artifact. If {context} does not show what "
+        "the question is about or does not support an answer, say plainly that the answer "
+        "is not grounded instead of inferring another action.\n"
         f"- Answer in {language}, as plain text (no HTML)."
     )
     blocks = [
@@ -186,9 +180,9 @@ def compose(
     return "\n\n".join([rules, *blocks])
 
 
-def question_key(key: str, number: int, area: str, question: str) -> str:
-    """One question about one exact version, from its normalized area and question."""
-    return hashlib.sha256(f"{key}\0{number}\0{area}\0{question}".encode()).hexdigest()
+def question_key(key: str, number: int, question: str) -> str:
+    """One question about one exact version, from its normalized text."""
+    return hashlib.sha256(f"{key}\0{number}\0{question}".encode()).hexdigest()
 
 
 class InFlight:

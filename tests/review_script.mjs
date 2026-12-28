@@ -45,7 +45,6 @@ function reviewPage(frameWindow) {
   const frameWin = frameWindow ?? { postMessage: (msg, origin) => sent.push({ msg, origin }) };
   const fields = {
     rendered: { value: "" },
-    area: { value: "Legend" },
     question: { value: "What next?" },
   };
   const form = {
@@ -163,7 +162,6 @@ for (const [name, [data, source]] of Object.entries(ignored)) {
     assert.equal(page.problem.hidden, false);
     assert.equal(page.problem.textContent, "Could not read");
     assert.equal(page.form.submitted, 0);
-    assert.equal(page.fields.area.value, "Legend");
     assert.equal(page.fields.question.value, "What next?");
   });
 }
@@ -177,7 +175,6 @@ for (const [name, text] of [["an empty", ""], ["a whitespace-only", "  \n\t \u00
     assert.equal(page.problem.hidden, false);
     assert.equal(page.problem.textContent, "Could not read");
     assert.equal(page.fields.rendered.value, "");
-    assert.equal(page.fields.area.value, "Legend");
     assert.equal(page.fields.question.value, "What next?");
     page.clock.advance(WAIT * 2);
     assert.equal(page.form.submitted, 0);
