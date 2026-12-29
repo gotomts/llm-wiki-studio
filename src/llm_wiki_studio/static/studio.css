@@ -83,6 +83,8 @@ main > section { margin-top: 2.75rem; }
 .finder-form { display: flex; gap: 0.5rem; max-width: 46rem; }
 .finder-form input { flex: 1; min-width: 0; font-size: 1.1rem; padding: 0.7rem 0.9rem; }
 .finder-form button { font-size: 1.05rem; padding-inline: 1.2rem; }
+.console-link { margin: 0.5rem 0 0; }
+.console-link a { display: inline-block; padding-block: 0.6rem; }
 
 /* What the stock holds: three kinds of knowledge, each counted and linked */
 .stock-kinds ul { list-style: none; padding: 0; margin: 1.5rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem 1.5rem; max-width: 60rem; }

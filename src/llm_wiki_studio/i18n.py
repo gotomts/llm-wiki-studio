@@ -59,6 +59,8 @@ JA: dict[str, str] = {
     "A topic, a Wiki note, a phrase from the conversation, an artifact title, an Idea": (
         "トピック、Wiki ノート、会話中のフレーズ、アーティファクト名、アイデア"
     ),
+    "Open Local Tools Console": "ローカルツールコンソールを開く",
+    "(separate site)": "（別サイト）",
     "What the stock holds": "ストックの中身",
     "{n} conversation topic": "会話トピック {n} 件",
     "{n} conversation topics": "会話トピック {n} 件",

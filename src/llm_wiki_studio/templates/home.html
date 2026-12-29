@@ -10,6 +10,7 @@
     <input id="q" type="search" name="q" placeholder="{{ _('A topic, a Wiki note, a phrase from the conversation, an artifact title, an Idea') }}" autofocus>
     <button type="submit">{{ _("Search") }}</button>
   </form>
+  {% if console_url %}<p class="console-link"><a href="{{ console_url }}">{{ _("Open Local Tools Console") }}</a> <span class="kind">{{ _("(separate site)") }}</span></p>{% endif %}
 </section>
 
 <section class="stock-kinds" aria-labelledby="kinds-h">
