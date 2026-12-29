@@ -116,6 +116,7 @@ return the health report and a fresh benchmark result.
 | `LLM_WIKI_STUDIO_MAX_ARTIFACT_BYTES` | `10485760` | Largest accepted artifact HTML |
 | `LLM_WIKI_STUDIO_HOST` / `LLM_WIKI_STUDIO_PORT` | `127.0.0.1` / `8765` | Listener; loopback only by default |
 | `LLM_WIKI_STUDIO_ALLOWED_HOSTS` | `127.0.0.1,localhost,*.ts.net` | Host names accepted in the `Host` header (blocks DNS rebinding). Writes also require the exact same origin |
+| `LLM_WIKI_STUDIO_CONSOLE_URL` | unset | `https://` address of a separately served Local Tools Console. When set, Home shows a plain link to it; Studio never contacts or proxies it |
 | `LLM_WIKI_STUDIO_HERMES_BIN` | `hermes` | Hermes CLI command |
 | `LLM_WIKI_STUDIO_HERMES_TIMEOUT` | `180` | Seconds before a Hermes call is killed |
 | `LLM_WIKI_STUDIO_DISCORD_GUILD_ID` | unset | Guild id for jump links when an export does not include one |

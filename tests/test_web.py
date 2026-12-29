@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from llm_wiki_studio.artifacts import ArtifactInput
+from llm_wiki_studio.config import Settings
 from llm_wiki_studio.i18n import LOCALE_COOKIE
 from llm_wiki_studio.models import KnowledgeItem, KnowledgeKind, Topic
 from llm_wiki_studio.studio import Studio
@@ -52,6 +53,57 @@ def test_home_is_stock_first(client: TestClient) -> None:
     assert 'action="/search"' in page
     for absent in (EVIDENCE_ONLY, "Ask Hermes", "Kanban", "20260101_090000_abc12345", "Evidence"):
         assert absent not in page
+
+
+CONSOLE_ENV = "LLM_WIKI_STUDIO_CONSOLE_URL"
+CONSOLE_URL = "https://console.example.ts.net:8443/"
+CONSOLE_LABELS = [("ja", "ローカルツールコンソールを開く"), ("en", "Open Local Tools Console")]
+
+
+@pytest.mark.parametrize(("locale", "label"), CONSOLE_LABELS)
+def test_home_links_to_the_configured_console(studio: Studio, locale: str, label: str) -> None:
+    configured = with_settings(studio, console_url=CONSOLE_URL)
+    client = TestClient(create_app(configured))
+    client.cookies.set(LOCALE_COOKIE, locale)
+    page = client.get("/").text
+    assert f'<a href="{CONSOLE_URL}">{label}</a>' in page
+    assert page.index(CONSOLE_URL) < page.index('class="stock-kinds"')  # near the top
+    assert CONSOLE_URL not in client.get("/topics").text  # Home only
+
+
+@pytest.mark.parametrize(("locale", "label"), CONSOLE_LABELS)
+def test_home_hides_the_console_link_when_unset(studio: Studio, locale: str, label: str) -> None:
+    client = TestClient(create_app(studio))
+    client.cookies.set(LOCALE_COOKIE, locale)
+    page = client.get("/").text
+    assert label not in page and 'class="console-link"' not in page
+
+
+def test_console_url_is_optional_and_read_from_the_environment() -> None:
+    assert Settings.from_env({}).console_url is None
+    assert Settings.from_env({CONSOLE_ENV: ""}).console_url is None
+    assert Settings.from_env({CONSOLE_ENV: CONSOLE_URL}).console_url == CONSOLE_URL
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "http://console.example.ts.net/",
+        "javascript:alert(1)",
+        "//console.example.ts.net/",
+        "console.example.ts.net",
+        "https://",
+        "https://:8443/",
+        "https://user:synthetic@console.example.ts.net/",
+        "https://console.example.ts.net:port/",
+        "https://console.example.ts.net/a b",
+        "https://[console.example.ts.net/",
+    ],
+)
+def test_console_url_must_be_plain_https_and_is_not_echoed(bad: str) -> None:
+    with pytest.raises(ValueError) as refused:
+        Settings.from_env({CONSOLE_ENV: bad})
+    assert str(refused.value) == f"{CONSOLE_ENV} must be an https:// URL without credentials"
 
 
 def test_topic_page_answers_what_is_known_and_where_it_came_from(client: TestClient) -> None:

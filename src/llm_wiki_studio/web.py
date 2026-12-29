@@ -385,6 +385,7 @@ def create_app(studio: Studio, *, sync_interval: float = 0) -> FastAPI:
             notes=notes,
             artifacts=artifacts.all(),
             ideas=stock.ideas.all(),
+            console_url=studio.settings.console_url,
         )
 
     @app.get("/search", response_class=HTMLResponse)

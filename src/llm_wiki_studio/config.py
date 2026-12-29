@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from llm_wiki_studio.artifacts import DEFAULT_MAX_BYTES
 from llm_wiki_studio.hermes import resolve_hermes_home
@@ -24,6 +25,19 @@ def _csv(value: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in value.split(",") if part.strip())
 
 
+def _https_url(name: str, value: str) -> str:
+    try:
+        parts = urlsplit(value)
+        _ = parts.port  # parsed lazily; raises on a malformed port
+        valid = parts.scheme == "https" and bool(parts.hostname) and "@" not in parts.netloc
+    except ValueError:
+        valid = False
+    if not valid or any(c.isspace() for c in value):
+        # The value may be a private address: name the variable, never echo it.
+        raise ValueError(f"{PREFIX}{name} must be an https:// URL without credentials")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -35,6 +49,8 @@ class Settings:
     port: int = 8765
     public_url: str = "http://127.0.0.1:8765"
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
+    # The separately served Local Tools Console; Home links to it only when set.
+    console_url: str | None = None
     # Synchronization: only sessions of `sync_source` whose Discord thread or parent
     # channel id is listed in `sync_chat_ids` are ever stored.
     sync_source: str = "discord"
@@ -69,6 +85,7 @@ class Settings:
         auto_curate = int(get("AUTO_CURATE", str(DEFAULT_AUTO_CURATE)))
         if not 0 <= auto_curate <= MAX_BATCH:
             raise ValueError(f"{PREFIX}AUTO_CURATE must be between 0 and {MAX_BATCH}")
+        console_url = get("CONSOLE_URL", "")
         return cls(
             data_dir=Path(get("DATA_DIR", "runtime")).expanduser().resolve(),
             hermes_command=tuple(shlex.split(get("HERMES_BIN", "hermes"))),
@@ -79,6 +96,7 @@ class Settings:
             port=port,
             public_url=get("PUBLIC_URL", f"http://{host}:{port}").rstrip("/"),
             allowed_hosts=_csv(get("ALLOWED_HOSTS", ",".join(DEFAULT_ALLOWED_HOSTS))),
+            console_url=_https_url("CONSOLE_URL", console_url) if console_url else None,
             sync_source=get("SYNC_SOURCE", "discord"),
             sync_chat_ids=_csv(get("SYNC_CHAT_IDS", "")),
             sync_limit=int(get("SYNC_LIMIT", "50")),
